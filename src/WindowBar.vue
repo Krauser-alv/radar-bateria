@@ -1,0 +1,69 @@
+<script setup>
+import {computed,onMounted,onUnmounted,ref} from 'vue'
+import {isTauri} from '@tauri-apps/api/core'
+import {getCurrentWindow} from '@tauri-apps/api/window'
+import {Copy,Minus,Square,X} from 'lucide-vue-next'
+import {appName} from './model.js'
+import logo from '../src-tauri/icons/icon.ico?url'
+
+const emit=defineEmits(['error','minimized'])
+const windowHandle=isTauri()?getCurrentWindow():null
+const title=import.meta.env.DEV?appName+' (pruebas)':appName
+const maximized=ref(false)
+const maximizeLabel=computed(()=>maximized.value?'Restaurar':'Maximizar')
+const listeners=[]
+let mounted=false,stateTimer,stateRequest=0
+
+async function control(action){
+  try{
+    await windowHandle?.[action]()
+    if(action==='minimize') scheduleWindowState()
+  }catch(error){emit('error',error)}
+}
+
+async function syncWindowState(){
+  const request=++stateRequest
+  const [isMaximized,isMinimized]=await Promise.all([windowHandle.isMaximized(),windowHandle.isMinimized()])
+  if(mounted && request===stateRequest){
+    maximized.value=isMaximized
+    emit('minimized',isMinimized)
+  }
+}
+function scheduleWindowState(){
+  if(!mounted) return
+  clearTimeout(stateTimer)
+  stateTimer=setTimeout(()=>syncWindowState().catch(error=>emit('error',error)),70)
+}
+
+onMounted(async()=>{
+  if(!windowHandle) return
+  mounted=true
+  try {
+    for(const subscribe of [windowHandle.onResized,windowHandle.onFocusChanged]){
+      const stop=await subscribe.call(windowHandle,scheduleWindowState)
+      if(!mounted){stop();return}
+      listeners.push(stop)
+    }
+    await syncWindowState()
+  }catch(error){emit('error',error)}
+})
+onUnmounted(()=>{
+  mounted=false
+  clearTimeout(stateTimer)
+  for(const stop of listeners) stop()
+})
+</script>
+
+<template>
+  <header class="window-bar" data-tauri-drag-region>
+    <img class="window-logo" :src="logo" alt="" width="20" height="20" draggable="false" data-tauri-drag-region/>
+    <span data-tauri-drag-region>{{title}}</span>
+    <div v-if="windowHandle" class="window-controls">
+      <button type="button" title="Minimizar" aria-label="Minimizar" @click="control('minimize')"><Minus :size="13"/></button>
+      <button type="button" :title="maximizeLabel" :aria-label="maximizeLabel" @click="control('toggleMaximize')">
+        <component :is="maximized?Copy:Square" :size="12"/>
+      </button>
+      <button type="button" class="window-close" title="Cerrar" aria-label="Cerrar" @click="control('close')"><X :size="13"/></button>
+    </div>
+  </header>
+</template>

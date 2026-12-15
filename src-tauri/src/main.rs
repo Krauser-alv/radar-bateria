@@ -1,0 +1,1356 @@
+#![windows_subsystem = "windows"]
+
+mod devices;
+mod domain;
+mod geometry;
+mod headsets;
+mod history;
+mod hud;
+mod native;
+mod panel;
+#[cfg(test)]
+mod simulated_tests;
+mod storage;
+
+use domain::{Axis, Device, KnownDevice, Placement, Profile, Settings};
+use geometry::{Layout, Rect, Screen};
+use history::{History, HistoryView};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder,
+};
+
+const APP_NAME: &str = "Radar de Batería";
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+struct Row {
+    id: String,
+    name: String,
+    icon: String,
+    level: domain::Level,
+    charging: bool,
+    low: bool,
+    demo: bool,
+}
+#[derive(Clone, Debug)]
+struct Widget {
+    key: String,
+    rows: Vec<Row>,
+    extra: usize,
+    geometry: Rect,
+    layout: Layout,
+    opacity: u8,
+}
+#[derive(Clone, Debug)]
+struct Layer {
+    scale: f64,
+    widgets: Vec<Widget>,
+    size: u8,
+    style: u8,
+    editing: bool,
+}
+#[derive(Clone)]
+struct Drag {
+    key: String,
+    grab: (f64, f64),
+    pending: Option<Placement>,
+}
+#[derive(Clone, Serialize)]
+struct LowBatteryAlert {
+    id: u64,
+    name: String,
+    level: domain::Level,
+    preview: bool,
+}
+struct Model {
+    dir: PathBuf,
+    settings: Settings,
+    revision: u64,
+    screens: Vec<Screen>,
+    pads: Vec<Device>,
+    other: Vec<Device>,
+    known_devices: BTreeMap<String, KnownDevice>,
+    low: BTreeSet<String>,
+    edit: Option<Instant>,
+    drag: Option<Drag>,
+    demo: usize,
+    search_requested: u64,
+    search_completed: u64,
+    discovery_requested: bool,
+    inventory: Vec<headsets::DiscoveredHid>,
+    layers: BTreeMap<String, Layer>,
+    history: Option<History>,
+    db_preferences: bool,
+    message: Option<String>,
+    notices: Vec<String>,
+    low_battery_alert: Option<(Instant, LowBatteryAlert)>,
+    fullscreen: bool,
+    last_charge: BTreeMap<String, bool>,
+    stale_seen: BTreeSet<String>,
+    stale_due: Option<Instant>,
+}
+struct Shared {
+    model: Mutex<Model>,
+    refresh: AtomicBool,
+    other_updated: AtomicBool,
+    scan: AtomicBool,
+    opening_panel: AtomicBool,
+    hud: Mutex<hud::Hud>,
+    capturing: AtomicBool,
+    capture_cancel: AtomicBool,
+}
+
+impl Model {
+    fn profile(&self) -> &Profile {
+        self.settings.profile(&self.settings.active)
+    }
+    fn readings(&self) -> Vec<Device> {
+        devices::merge(self.pads.clone(), &self.other)
+    }
+    fn remember_devices(&mut self, readings: &[Device]) {
+        for device in readings {
+            if self.settings.tracks(&device.id) {
+                self.remember_device(device.into());
+            }
+        }
+    }
+    fn remember_device(&mut self, entry: KnownDevice) {
+        if self.known_devices.get(&entry.id) == Some(&entry) {
+            return;
+        }
+        if let Some(db) = &self.history {
+            if let Err(error) = db.remember_device(&entry) {
+                self.message = Some(format!("No se pudo guardar el dispositivo: {error}"));
+                return;
+            }
+        }
+        self.known_devices.insert(entry.id.clone(), entry);
+    }
+    fn apply_readings(&mut self, at: u64) {
+        let readings = self.readings();
+        self.remember_devices(&readings);
+        if self.settings.history {
+            let devices: Vec<_> = readings
+                .into_iter()
+                .filter(|d| self.settings.tracks(&d.id) && domain::recent(d, &self.settings, at))
+                .collect();
+            if let Some(db) = self.history.as_mut() {
+                if let Err(error) = db.record(&devices, at, self.settings.retention) {
+                    self.message = Some(error);
+                }
+            }
+        }
+        self.update_alerts(at);
+        self.stale_alerts();
+    }
+
+    fn update_alerts(&mut self, at: u64) {
+        let mut next = BTreeSet::new();
+        let mut notices = Vec::new();
+        let mut low_alert = None;
+        let mut charge = BTreeMap::new();
+        let p = self.profile();
+        for d in self.readings() {
+            if !domain::selectable(&d, &self.settings, at) {
+                continue;
+            }
+            let name = self
+                .settings
+                .devices
+                .get(&d.id)
+                .filter(|v| !v.alias.is_empty())
+                .map_or(&d.name, |v| &v.alias);
+            if let Some(before) = self.last_charge.get(&d.id) {
+                if !before && d.charging && self.settings.notify_charging {
+                    notices.push(format!("En carga · {name}"));
+                } else if *before
+                    && !d.charging
+                    && d.level == domain::Level::Percent(100)
+                    && self.settings.notify_charged
+                {
+                    notices.push(format!("Carga completa · {name}"));
+                }
+            }
+            charge.insert(d.id.clone(), d.charging);
+            if domain::is_low(
+                &d,
+                p,
+                self.settings.devices.get(&d.id),
+                self.low.contains(&d.id),
+            ) {
+                if p.alerts && !self.low.contains(&d.id) {
+                    notices.push(format!("Batería baja · {name}"));
+                    low_alert = Some((name.clone(), d.level));
+                }
+                next.insert(d.id);
+            }
+        }
+        self.notices.extend(notices);
+        if self.notices.len() > 8 {
+            self.notices.drain(..self.notices.len() - 8);
+        }
+        self.low = next;
+        self.last_charge = charge;
+        if let Some((name, level)) = low_alert {
+            self.show_low_battery(name, level, false);
+        }
+    }
+    fn show_low_battery(&mut self, name: String, level: domain::Level, preview: bool) {
+        let id = self
+            .low_battery_alert
+            .as_ref()
+            .map_or(1, |(_, alert)| alert.id + 1);
+        self.low_battery_alert = Some((
+            Instant::now(),
+            LowBatteryAlert {
+                id,
+                name,
+                level,
+                preview,
+            },
+        ));
+    }
+    fn rows(&self, example: usize) -> Vec<Row> {
+        self.rows_at(example, now())
+    }
+
+    fn rows_at(&self, example: usize, at: u64) -> Vec<Row> {
+        let readings = if example > 0 {
+            devices::samples(at, example)
+        } else {
+            self.readings()
+        };
+        let p = self.profile();
+        let mut rows: Vec<_> = readings
+            .into_iter()
+            .filter(|d| {
+                example > 0 || (domain::selectable(d, &self.settings, at) && domain::included(d, p))
+            })
+            .map(|d| {
+                let opts = self.settings.devices.get(&d.id);
+                let low = if example > 0 {
+                    domain::is_low(&d, p, opts, false)
+                } else {
+                    self.low.contains(&d.id)
+                };
+                Row {
+                    id: d.id,
+                    name: opts
+                        .filter(|v| !v.alias.is_empty())
+                        .map_or(d.name, |v| v.alias.clone()),
+                    icon: opts
+                        .filter(|v| !v.icon.is_empty())
+                        .map_or(d.category, |v| v.icon.clone()),
+                    level: d.level,
+                    charging: d.charging,
+                    low,
+                    demo: example > 0,
+                }
+            })
+            .collect();
+        rows.sort_by_key(|r| (!r.low, r.level.score(), r.id.clone()));
+        rows
+    }
+
+    fn stale_alerts(&mut self) {
+        if !self.settings.history || !self.settings.notify_stale {
+            return;
+        }
+        let clock = Instant::now();
+        if self.stale_due.is_some_and(|due| due > clock) {
+            return;
+        }
+        self.stale_due = Some(clock + Duration::from_secs(900));
+        let Some(db) = self.history.as_ref() else {
+            return;
+        };
+        let Ok(devices) = db.latest_devices() else {
+            return;
+        };
+        let mut stale = BTreeSet::new();
+        for (id, name, at) in devices {
+            let prefs = self.settings.devices.get(&id);
+            let days = prefs
+                .and_then(|prefs| prefs.stale_days)
+                .unwrap_or(self.settings.stale_days);
+            if days == 0
+                || prefs.is_some_and(|prefs| prefs.hidden)
+                || now().saturating_sub(at) < 86400 * u64::from(days)
+            {
+                continue;
+            }
+            if !self.stale_seen.contains(&id) {
+                let name = prefs
+                    .filter(|prefs| !prefs.alias.is_empty())
+                    .map_or(name.as_str(), |prefs| &prefs.alias);
+                self.notices.push(format!("Lectura antigua · {name}"));
+            }
+            stale.insert(id);
+        }
+        self.stale_seen = stale;
+        if self.notices.len() > 8 {
+            self.notices.drain(..self.notices.len() - 8);
+        }
+    }
+    fn persist(&mut self, s: Settings) -> Result<(), String> {
+        let file_error = if self.db_preferences {
+            None
+        } else {
+            storage::save(&self.dir, &s).err()
+        };
+        if self.db_preferences || file_error.is_some() {
+            let db = self.history.as_ref().ok_or_else(|| {
+                file_error.clone().unwrap_or_else(|| {
+                    "El almacenamiento de preferencias no está disponible.".into()
+                })
+            })?;
+            db.save_preferences(&s).map_err(|e| {
+                file_error.map_or_else(|| e.clone(), |file| format!("{file} SQLite: {e}"))
+            })?;
+            self.db_preferences = true;
+        }
+        self.settings = s;
+        self.revision += 1;
+        Ok(())
+    }
+}
+
+fn build_layers(m: &Model) -> BTreeMap<String, Layer> {
+    build_layers_at(m, now())
+}
+
+fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
+    let p = m.profile();
+    let editing = m.edit.is_some();
+    if !editing
+        && m.demo == 0
+        && (!m.settings.enabled || (m.settings.overlay_game && !m.fullscreen))
+    {
+        return BTreeMap::new();
+    }
+    let mut groups: BTreeMap<String, Vec<Row>> = BTreeMap::new();
+    for row in m.rows_at(m.demo, at) {
+        let key = if p.detached.contains(&row.id) {
+            row.id.clone()
+        } else {
+            "group".into()
+        };
+        groups.entry(key).or_default().push(row);
+    }
+    if groups.is_empty() && editing {
+        groups.insert("group".into(), m.rows_at(1, at));
+    }
+    let mut layers = BTreeMap::<String, Layer>::new();
+    for (index, (key, mut rows)) in groups.into_iter().enumerate() {
+        let mut place = p.positions.get(&key).cloned().unwrap_or_else(|| {
+            let mut fallback = p.positions.get("group").cloned().unwrap_or_default();
+            if key != "group" {
+                fallback.y = Axis::Free(((index as f64) * 0.11 + 0.13) % 1.0);
+            }
+            fallback
+        });
+        if let Some(d) = m
+            .drag
+            .as_ref()
+            .filter(|d| d.key == key)
+            .and_then(|d| d.pending.as_ref())
+        {
+            place = d.clone();
+        }
+        let Some(screen) = geometry::screen_for(&m.screens, &place.monitor) else {
+            continue;
+        };
+        let layout = geometry::layout(screen, p, rows.len());
+        let bounds = geometry::positioned(screen, &place, layout);
+        let opacity = if editing || (p.smart && rows.iter().any(|r| r.low)) {
+            100
+        } else {
+            p.opacity
+        };
+        let extra = rows.len().saturating_sub(layout.max_cells);
+        if extra > 0 {
+            rows.truncate(layout.max_cells.saturating_sub(1));
+        }
+        let extra = if extra > 0 { extra + 1 } else { 0 };
+        let widget = Widget {
+            key,
+            rows,
+            extra,
+            geometry: bounds,
+            layout,
+            opacity,
+        };
+        let id = screen.id.clone();
+        let layer = layers.entry(id).or_insert_with(|| Layer {
+            scale: screen.scale,
+            widgets: Vec::new(),
+            size: p.size,
+            style: p.style,
+            editing,
+        });
+        layer.widgets.push(widget);
+    }
+    layers
+}
+
+fn draw(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    let layers = {
+        let mut model = state.model.lock().unwrap();
+        let layers = build_layers(&model);
+        model.layers = layers.clone();
+        layers
+    };
+    let result = state.hud.lock().unwrap().sync(app, &layers);
+    if let Err(error) = result {
+        state.model.lock().unwrap().message =
+            Some(format!("No se pudo dibujar el indicador: {error}"));
+    }
+}
+fn changed(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        draw(&handle);
+        let _ = handle.emit_to("main", "volt-change", ());
+    });
+}
+fn app_title() -> &'static str {
+    if tauri::is_dev() {
+        "Radar de Batería (pruebas)"
+    } else {
+        APP_NAME
+    }
+}
+pub fn show_panel(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        native::round_panel_corners(&w);
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = app.emit_to("main", "volt-change", ());
+        return;
+    }
+    let state = app.state::<Shared>();
+    if state.opening_panel.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let window = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|config| config.label == "main")
+            .ok_or_else(|| "Falta la configuración del panel principal.".to_owned())
+            .and_then(|config| {
+                WebviewWindowBuilder::from_config(&app, config).map_err(|e| e.to_string())
+            })
+            .and_then(|builder| {
+                builder
+                    .title(app_title())
+                    .build()
+                    .map_err(|e| e.to_string())
+            });
+        let state = app.state::<Shared>();
+        state.opening_panel.store(false, Ordering::Release);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || match window {
+            Ok(_) => show_panel(&handle),
+            Err(e) => native::startup_error(&format!("{APP_NAME} no pudo abrir el panel. {e}")),
+        });
+    });
+}
+pub fn toggle(app: &AppHandle) {
+    {
+        let state = app.state::<Shared>();
+        let mut m = state.model.lock().unwrap();
+        let mut s = m.settings.clone();
+        if m.demo > 0 {
+            m.demo = 0;
+        } else {
+            s.enabled = !s.enabled;
+            if let Err(e) = m.persist(s) {
+                m.message = Some(e);
+            }
+        }
+    }
+    stop_edit(app);
+}
+pub fn stop_edit(app: &AppHandle) {
+    {
+        let state = app.state::<Shared>();
+        let mut m = state.model.lock().unwrap();
+        m.edit = None;
+        m.drag = None;
+    }
+    native::escape(&app.state::<native::Host>(), false);
+    changed(app);
+}
+pub fn resume(app: &AppHandle) {
+    {
+        let state = app.state::<Shared>();
+        let mut m = state.model.lock().unwrap();
+        m.pads.clear();
+        m.other.clear();
+        m.low.clear();
+        if let Some(h) = m.history.as_mut() {
+            h.reset_sessions();
+        }
+        state.refresh.store(true, Ordering::Relaxed);
+        state.scan.store(true, Ordering::Relaxed);
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || stop_edit(&handle));
+}
+pub fn screen_change(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let screens = native::screens(&handle);
+        handle.state::<Shared>().model.lock().unwrap().screens = screens;
+        changed(&handle);
+    });
+}
+fn edit(app: &AppHandle) {
+    app.state::<Shared>().model.lock().unwrap().edit =
+        Some(Instant::now() + Duration::from_secs(15));
+    native::escape(&app.state::<native::Host>(), true);
+    changed(app);
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    settings: Settings,
+    revision: u64,
+    devices: Vec<Device>,
+    known_devices: Vec<KnownDevice>,
+    inventory: Vec<headsets::DiscoveredHid>,
+    overlay_devices: Vec<String>,
+    overlay_readable: Vec<String>,
+    fullscreen: bool,
+    rows: Vec<Row>,
+    screens: Vec<Screen>,
+    demo: usize,
+    searching: bool,
+    search_completed: u64,
+    editing: bool,
+    message: Option<String>,
+    notices: Vec<String>,
+    low_battery_alert: Option<LowBatteryAlert>,
+    diagnostic: Diagnostic,
+}
+#[derive(Serialize)]
+struct Diagnostic {
+    version: &'static str,
+    data_path: String,
+    overlay_windows: usize,
+    sqlite: bool,
+}
+#[tauri::command]
+fn snapshot(state: State<Shared>) -> Snapshot {
+    let m = state.model.lock().unwrap();
+    let time = now();
+    let mut devices: Vec<_> = m
+        .readings()
+        .into_iter()
+        .filter(|d| domain::recent(d, &m.settings, time))
+        .collect();
+    let overlay_devices = devices
+        .iter()
+        .filter(|d| domain::overlay_candidate(d, &m.settings))
+        .map(|d| d.id.clone())
+        .collect();
+    let overlay_readable = devices
+        .iter()
+        .filter(|d| domain::selectable(d, &m.settings, time))
+        .map(|device| device.id.clone())
+        .collect();
+    devices.extend(m.settings.manual_devices.iter().map(|(id, d)| Device {
+        id: id.clone(),
+        name: d.name.clone(),
+        category: d.category.clone(),
+        source: "manual".into(),
+        connection: "manual".into(),
+        level: domain::Level::Percent(d.percent),
+        charging: false,
+        at: d.at,
+    }));
+    Snapshot {
+        settings: m.settings.clone(),
+        revision: m.revision,
+        devices,
+        known_devices: m
+            .known_devices
+            .values()
+            .filter(|device| m.settings.tracks(&device.id))
+            .cloned()
+            .collect(),
+        inventory: m.inventory.clone(),
+        overlay_devices,
+        overlay_readable,
+        fullscreen: m.fullscreen,
+        rows: m.rows(0),
+        screens: m.screens.clone(),
+        demo: m.demo,
+        searching: m.search_requested != m.search_completed,
+        search_completed: m.search_completed,
+        editing: m.edit.is_some(),
+        message: m.message.clone(),
+        notices: m.notices.clone(),
+        low_battery_alert: m
+            .low_battery_alert
+            .as_ref()
+            .filter(|(started, _)| started.elapsed() < Duration::from_secs(8))
+            .map(|(_, alert)| alert.clone()),
+        diagnostic: Diagnostic {
+            version: env!("CARGO_PKG_VERSION"),
+            data_path: m.dir.display().to_string(),
+            overlay_windows: m.layers.len(),
+            sqlite: m.history.is_some(),
+        },
+    }
+}
+#[tauri::command]
+fn preferences(
+    window: WebviewWindow,
+    state: State<Shared>,
+    settings: Settings,
+    revision: u64,
+) -> Result<u64, String> {
+    let app = window.app_handle();
+    let host = app.state::<native::Host>();
+    let new_rev = {
+        settings.validate()?;
+        let mut m = state.model.lock().unwrap();
+        if revision != m.revision {
+            return Err("Los ajustes cambiaron en otra acción. Vuelve a intentar.".into());
+        }
+        let old = m.settings.clone();
+        let new_shortcut = settings.active_shortcut().to_owned();
+        let old_shortcut = old.active_shortcut();
+        if new_shortcut != old_shortcut {
+            native::hotkey(&host, old_shortcut, &new_shortcut)?;
+        }
+        let startup_changed = !tauri::is_dev()
+            && (settings.startup != old.startup
+                || (settings.startup && settings.startup_minimized != old.startup_minimized));
+        if startup_changed {
+            if let Err(e) = native::startup(settings.startup, settings.startup_minimized) {
+                let _ = native::hotkey(&host, &new_shortcut, old_shortcut);
+                return Err(e);
+            }
+        }
+        if let Err(e) = m.persist(settings) {
+            if new_shortcut != old_shortcut {
+                let _ = native::hotkey(&host, &new_shortcut, old_shortcut);
+            }
+            if startup_changed {
+                let _ = native::startup(old.startup, old.startup_minimized);
+            }
+            return Err(e);
+        }
+        if m.settings.poll_secs != old.poll_secs {
+            state.refresh.store(true, Ordering::Relaxed);
+        }
+        if m.settings.bluetooth != old.bluetooth
+            || m.settings.poll_devices_secs != old.poll_devices_secs
+        {
+            state.scan.store(true, Ordering::Relaxed);
+            if !m.settings.bluetooth {
+                m.other.retain(|d| d.connection != "bluetooth");
+            }
+        }
+        if m.settings.notify_stale != old.notify_stale
+            || m.settings.stale_days != old.stale_days
+            || m.settings.history != old.history
+        {
+            m.stale_due = None;
+            m.stale_alerts();
+        }
+        if !m.settings.history {
+            if let Some(h) = m.history.as_mut() {
+                h.reset_sessions();
+            }
+        }
+        m.message = None;
+        if m.settings.tracked != old.tracked {
+            let devices = m.readings();
+            m.remember_devices(&devices);
+        }
+        if m.settings.calibrated_devices != old.calibrated_devices {
+            let calibrated: Vec<_> = m
+                .settings
+                .calibrated_devices
+                .iter()
+                .filter(|(id, _)| m.settings.tracks(id))
+                .map(|(id, p)| KnownDevice {
+                    id: id.clone(),
+                    name: p.name.clone(),
+                    category: p.category.clone(),
+                })
+                .collect();
+            for device in calibrated {
+                m.remember_device(device);
+            }
+        }
+        m.update_alerts(now());
+        m.revision
+    };
+    changed(app);
+    Ok(new_rev)
+}
+#[derive(Deserialize)]
+struct Legacy {
+    enabled: bool,
+    smart: bool,
+    opacity: u8,
+    corner: u8,
+    monitor: usize,
+    selected: [bool; 4],
+    horizontal: bool,
+    size: u8,
+}
+#[tauri::command]
+fn migrate(window: WebviewWindow, state: State<Shared>, legacy: Legacy) -> Result<(), String> {
+    let mut m = state.model.lock().unwrap();
+    if m.settings.migrated || m.db_preferences || m.dir.join("settings.json").exists() {
+        return Ok(());
+    }
+    let mut s = m.settings.clone();
+    s.migrated = true;
+    s.enabled = legacy.enabled;
+    let p = &mut s.profiles[0];
+    p.smart = legacy.smart;
+    p.opacity = legacy.opacity.clamp(10, 100);
+    p.size = if legacy.size == 85 {
+        80
+    } else if [80, 100, 125, 150].contains(&legacy.size) {
+        legacy.size
+    } else {
+        100
+    };
+    p.horizontal = legacy.horizontal;
+    for (i, on) in legacy.selected.iter().enumerate() {
+        if !on {
+            p.excluded.insert(format!("xinput:{i}"));
+        }
+    }
+    let side = |far| if far { Axis::Far(16) } else { Axis::Near(16) };
+    p.positions.insert(
+        "group".into(),
+        Placement {
+            monitor: m
+                .screens
+                .get(legacy.monitor)
+                .map_or(String::new(), |s| s.id.clone()),
+            x: side(legacy.corner % 2 == 1),
+            y: side(legacy.corner >= 2),
+        },
+    );
+    m.persist(s)?;
+    drop(m);
+    changed(window.app_handle());
+    Ok(())
+}
+#[tauri::command]
+fn action(
+    window: WebviewWindow,
+    state: State<Shared>,
+    kind: String,
+    value: Option<String>,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    match kind.as_str() {
+        "refresh" | "discover" => {
+            let mut model = state.model.lock().unwrap();
+            model.search_requested += 1;
+            model.discovery_requested |= kind == "discover";
+            drop(model);
+            state.refresh.store(true, Ordering::Relaxed);
+            state.scan.store(true, Ordering::Relaxed);
+            screen_change(app);
+        }
+        "edit" => edit(app),
+        "stop_edit" => stop_edit(app),
+        "toggle" => toggle(app),
+        "bluetooth_settings" => native::open_bluetooth(&window)?,
+        "cancel_capture" => state.capture_cancel.store(true, Ordering::Relaxed),
+        "demo" => {
+            let count = value.and_then(|v| v.parse::<usize>().ok()).unwrap_or(4);
+            let mut m = state.model.lock().unwrap();
+            m.demo = count.min(15);
+            drop(m);
+            changed(app);
+        }
+        "preview_low_battery" => {
+            let mut model = state.model.lock().unwrap();
+            let threshold = model.profile().threshold.min(10);
+            model.show_low_battery(
+                "Dispositivo de prueba".into(),
+                domain::Level::Percent(threshold),
+                true,
+            );
+            drop(model);
+            changed(app);
+        }
+        "quit" => panel::request(app, panel::Departure::Quit),
+        _ => return Err("Acción desconocida.".into()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn capture_hid(app: AppHandle, id: String) -> Result<Vec<headsets::CapturedReport>, String> {
+    let (device, state) = {
+        let state = app.state::<Shared>();
+        let device = state
+            .model
+            .lock()
+            .unwrap()
+            .inventory
+            .iter()
+            .find(|d| d.id == id)
+            .cloned()
+            .ok_or("Vuelve a buscar el dispositivo antes de escanearlo.")?;
+        (device, state)
+    };
+    if state.capturing.swap(true, Ordering::AcqRel) {
+        return Err("Ya hay un escaneo en curso.".into());
+    }
+    state.capture_cancel.store(false, Ordering::Relaxed);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<Shared>();
+        headsets::capture(&device, &state.capture_cancel)
+    })
+    .await;
+    state.capturing.store(false, Ordering::Release);
+    result.map_err(|error| error.to_string())
+}
+fn start_drag(app: &AppHandle, key: &str, x: i32, y: i32) {
+    let state = app.state::<Shared>();
+    let mut model = state.model.lock().unwrap();
+    if model.edit.is_none_or(|until| until <= Instant::now()) || model.drag.is_some() {
+        return;
+    }
+    let widget = model.layers.values().find_map(|layer| {
+        layer
+            .widgets
+            .iter()
+            .find(|widget| widget.key == key && widget.geometry.contains(x, y))
+            .map(|widget| (widget.geometry, layer.scale))
+    });
+    if let Some((bounds, scale)) = widget {
+        model.drag = Some(Drag {
+            key: key.to_owned(),
+            grab: (
+                f64::from(x - bounds.x) / scale,
+                f64::from(y - bounds.y) / scale,
+            ),
+            pending: None,
+        });
+    }
+}
+#[tauri::command]
+fn history_view(
+    state: State<Shared>,
+    device: Option<String>,
+    days: u16,
+) -> Result<HistoryView, String> {
+    let m = state.model.lock().unwrap();
+    let db = m.history.as_ref().ok_or("Historial no disponible.")?;
+    db.view(
+        device.as_deref(),
+        now().saturating_sub(u64::from(days.clamp(1, 365)) * 86400),
+    )
+}
+
+#[tauri::command]
+fn export_history_csv(window: WebviewWindow, contents: String) -> Result<bool, String> {
+    native::save_history_csv(&window, &contents)
+}
+
+#[derive(Serialize)]
+struct CardHistory {
+    values: Vec<u8>,
+    runtime: Option<history::BatteryTime>,
+}
+
+#[derive(Serialize)]
+struct CardHistories {
+    last_readings: BTreeMap<String, u64>,
+    charts: BTreeMap<String, CardHistory>,
+}
+
+#[tauri::command]
+async fn card_history(app: AppHandle) -> Result<CardHistories, String> {
+    tauri::async_runtime::spawn_blocking(move || read_card_histories(&app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn read_card_histories(app: &AppHandle) -> Result<CardHistories, String> {
+    let state = app.state::<Shared>();
+    let since = now().saturating_sub(30 * 86400);
+    let path = state.model.lock().unwrap().dir.join("history.sqlite3");
+    let reader = History::open_reader(&path)?;
+    let (tracked, devices, mut series) = {
+        let m = state.model.lock().unwrap();
+        let db = m.history.as_ref().ok_or("Historial no disponible.")?;
+        reader.begin_read()?;
+        let devices: Vec<_> = m
+            .readings()
+            .into_iter()
+            .filter(|device| m.settings.tracks(&device.id))
+            .take(24)
+            .collect();
+        let series = db.active_card_series(&devices);
+        (m.settings.tracked.clone(), devices, series)
+    };
+    let last_readings = reader
+        .latest_devices()?
+        .into_iter()
+        .filter(|(id, _, _)| tracked.as_ref().is_none_or(|ids| ids.contains(id)))
+        .map(|(id, _, last)| (id, last))
+        .collect();
+    reader.read_card_series(&mut series, since)?;
+    drop(reader);
+    let charts = devices
+        .into_iter()
+        .filter_map(|device| {
+            let data = series.remove(&device.id)?;
+            let values = data
+                .points
+                .iter()
+                .rev()
+                .take(24)
+                .rev()
+                .map(|p| {
+                    if p.kind == "tier" {
+                        [5, 35, 65, 100][usize::from(p.level.min(3))]
+                    } else {
+                        p.level
+                    }
+                })
+                .collect();
+            let runtime = data.battery_time(&device);
+            Some((device.id, CardHistory { values, runtime }))
+        })
+        .collect();
+    Ok(CardHistories {
+        last_readings,
+        charts,
+    })
+}
+#[tauri::command]
+fn history_action(
+    state: State<Shared>,
+    kind: String,
+    device: Option<String>,
+) -> Result<(), String> {
+    let mut m = state.model.lock().unwrap();
+    if kind == "split" && !m.settings.history {
+        return Err("Activa el registro de lecturas para iniciar una sesión nueva.".into());
+    }
+    let db = m.history.as_mut().ok_or("Historial no disponible.")?;
+    match kind.as_str() {
+        "clear" => db.clear(device.as_deref()),
+        "split" => {
+            let device = device
+                .as_deref()
+                .ok_or("Elige un dispositivo para registrar el cambio.")?;
+            db.split_next(device);
+            Ok(())
+        }
+        _ => Err("Acción desconocida.".into()),
+    }
+}
+
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    let open = format!("Abrir {APP_NAME}");
+    for (id, title) in [
+        ("panel", open.as_str()),
+        ("toggle", "Mostrar u ocultar indicador"),
+        ("edit", "Mover indicador"),
+    ] {
+        menu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?;
+    }
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        format!("Salir de {APP_NAME}"),
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+fn tray_action(app: &AppHandle, menu: tauri::menu::MenuEvent) {
+    match menu.id().as_ref() {
+        "panel" => show_panel(app),
+        "toggle" => toggle(app),
+        "edit" => edit(app),
+        "quit" => panel::request(app, panel::Departure::Quit),
+        _ => {}
+    }
+}
+
+fn tick(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    let mut m = state.model.lock().unwrap();
+    let clock = Instant::now();
+    if m.edit.is_some_and(|t| t <= clock) {
+        drop(m);
+        stop_edit(app);
+        return;
+    }
+    if let Some(mut drag) = m.drag.clone() {
+        if let Ok(pos) = app.cursor_position() {
+            let p = m.profile();
+            let count = if drag.key == "group" {
+                m.rows(m.demo)
+                    .into_iter()
+                    .filter(|r| !p.detached.contains(&r.id))
+                    .count()
+            } else {
+                1
+            };
+            if let Some(screen) =
+                geometry::screen_at(&m.screens, pos.x.round() as i32, pos.y.round() as i32)
+            {
+                let l = geometry::layout(screen, p, count);
+                drag.pending = Some(geometry::dragged(
+                    screen,
+                    l,
+                    pos.x.round() as i32,
+                    pos.y.round() as i32,
+                    drag.grab,
+                ));
+            }
+        }
+        if native::mouse_down() {
+            m.drag = Some(drag);
+        } else {
+            m.drag = None;
+            if let Some(place) = drag.pending {
+                let id = m.profile().id.clone();
+                let mut s = m.settings.clone();
+                if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                    p.positions.insert(drag.key, place);
+                }
+                if let Err(e) = m.persist(s) {
+                    m.message = Some(e);
+                }
+            }
+            drop(m);
+            changed(app);
+            return;
+        }
+    }
+    drop(m);
+    draw(app);
+}
+fn workers(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let state = handle.state::<Shared>();
+        let mut due = Instant::now();
+        loop {
+            let requested = state.scan.swap(false, Ordering::Relaxed);
+            if requested || due <= Instant::now() {
+                let (bluetooth, request, inventory, calibrated, migrate) = {
+                    let mut model = state.model.lock().unwrap();
+                    (
+                        model.settings.bluetooth,
+                        model.search_requested,
+                        std::mem::take(&mut model.discovery_requested),
+                        model.settings.calibrated_devices.clone(),
+                        model.settings.tracked.is_none(),
+                    )
+                };
+                let at = now();
+                let mut other = devices::other(at, bluetooth);
+                let legacy_ids = migrate
+                    .then(|| {
+                        devices::paired_bluetooth_ids()
+                            .chain((0..4).map(|slot| format!("xinput:{slot}")))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let items = (inventory || !calibrated.is_empty()).then(headsets::discover);
+                if !state.capturing.load(Ordering::Acquire) {
+                    if let Some(items) = &items {
+                        other.extend(headsets::calibrated(items, &calibrated, at));
+                    }
+                }
+                let mut m = state.model.lock().unwrap();
+                for device in &mut other {
+                    if device.source == "calibrated_hid" && !device.level.valid() {
+                        if let Some(previous) = m.other.iter().find(|d| {
+                            d.id == device.id && d.level.valid() && at.saturating_sub(d.at) <= 65
+                        }) {
+                            device.level = previous.level.clone();
+                            device.at = previous.at;
+                        }
+                    }
+                }
+                m.other = other
+                    .into_iter()
+                    .filter(|d| m.settings.bluetooth || d.connection != "bluetooth")
+                    .collect();
+                if let Some(items) = items {
+                    m.inventory = items;
+                }
+                if m.settings.tracked.is_none() {
+                    let mut tracked: BTreeSet<_> = m.readings().into_iter().map(|d| d.id).collect();
+                    tracked.extend(legacy_ids);
+                    tracked.extend(m.settings.devices.keys().cloned());
+                    if let Some(db) = &m.history {
+                        if let Ok(previous) = db.latest_devices() {
+                            tracked.extend(previous.into_iter().map(|(id, _, _)| id));
+                        }
+                    }
+                    let mut migrated = m.settings.clone();
+                    migrated.tracked = Some(tracked.into_iter().take(256).collect());
+                    if let Err(error) = m.persist(migrated) {
+                        m.message = Some(error);
+                    }
+                }
+                m.search_completed = request;
+                state.other_updated.store(true, Ordering::Relaxed);
+                due = Instant::now() + Duration::from_secs(m.settings.poll_devices_secs);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let state = handle.state::<Shared>();
+        let mut due = Instant::now();
+        let mut next_tick = Instant::now();
+        loop {
+            let mut m = state.model.lock().unwrap();
+            let instant = Instant::now();
+            let requested = state.refresh.swap(false, Ordering::Relaxed);
+            let scan = requested || instant >= due;
+            let fullscreen = m.settings.overlay_game && native::fullscreen();
+            let mut publish = fullscreen != m.fullscreen;
+            m.fullscreen = fullscreen;
+            if scan {
+                m.pads = devices::xinput(now());
+                due = instant
+                    + Duration::from_secs(if m.pads.is_empty() {
+                        m.settings.poll_secs.max(10)
+                    } else {
+                        m.settings.poll_secs
+                    });
+            }
+            let other_updated = state.other_updated.swap(false, Ordering::Relaxed);
+            if scan || other_updated {
+                m.apply_readings(now());
+                publish = true;
+            }
+            let dragging = m.drag.is_some();
+            let editing = m.edit.is_some();
+            let tick_due = instant >= next_tick && editing;
+            let interval = if dragging {
+                45
+            } else if editing {
+                150
+            } else {
+                350
+            };
+            drop(m);
+            if publish || tick_due {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    if tick_due {
+                        tick(&app);
+                    }
+                    if publish {
+                        changed(&app);
+                    }
+                });
+                next_tick = instant + Duration::from_millis(interval);
+            }
+            std::thread::sleep(Duration::from_millis(interval));
+        }
+    });
+}
+
+fn main() {
+    let Some(instance) = native::instance() else {
+        return;
+    };
+    let activation = instance.signal;
+    let result = tauri::Builder::default()
+        .manage(panel::Lifecycle::default())
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            card_history,
+            panel::panel_lifecycle,
+            capture_hid,
+            preferences,
+            migrate,
+            action,
+            history_view,
+            history_action,
+            export_history_csv
+        ])
+        .setup(move |app| {
+            let portable = std::env::args().any(|argument| argument == "--portable");
+            let dir = if portable {
+                let executable = std::env::current_exe()?;
+                executable.with_file_name("Volt-data")
+            } else if tauri::is_dev() {
+                app.path().app_local_data_dir()?.join("pruebas")
+            } else {
+                app.path().app_local_data_dir()?
+            };
+            std::fs::create_dir_all(&dir)?;
+            let (mut settings, mut message) = storage::load(&dir);
+            let history = History::open(&dir.join("history.sqlite3"))
+                .map_err(|e| {
+                    message = Some(format!("Historial: {e}"));
+                })
+                .ok();
+            let mut db_preferences = false;
+            if let Some(db) = history.as_ref() {
+                match db.load_preferences() {
+                    Ok(Some(saved)) => {
+                        settings = saved;
+                        db_preferences = true;
+                    }
+                    Ok(None) => {}
+                    Err(error) => message = Some(format!("Preferencias SQLite: {error}")),
+                }
+            }
+            let host = native::Host::new(app.handle().clone())?;
+            if let Err(e) = native::hotkey(&host, "", settings.active_shortcut()) {
+                message = Some(e);
+            }
+            app.manage(host);
+            let mut known_devices: BTreeMap<_, _> = history
+                .as_ref()
+                .and_then(|db| db.known_devices().ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|device| (device.id.clone(), device))
+                .collect();
+            if let Some(db) = &history {
+                for (id, name, _) in db.latest_devices().unwrap_or_default() {
+                    if !settings.tracks(&id) || known_devices.contains_key(&id) {
+                        continue;
+                    }
+                    let category = devices::category(&name).to_owned();
+                    let entry = KnownDevice {
+                        id: id.clone(),
+                        name,
+                        category,
+                    };
+                    if let Err(error) = db.remember_device(&entry) {
+                        message = Some(format!("No se pudo recuperar un dispositivo: {error}"));
+                    }
+                    known_devices.insert(id, entry);
+                }
+            }
+            let model = Model {
+                dir,
+                settings,
+                revision: 0,
+                screens: native::screens(app.handle()),
+                pads: Vec::new(),
+                other: Vec::new(),
+                known_devices,
+                low: BTreeSet::new(),
+                edit: None,
+                drag: None,
+                demo: 0,
+                search_requested: 0,
+                search_completed: 0,
+                discovery_requested: false,
+                inventory: Vec::new(),
+                layers: BTreeMap::new(),
+                history,
+                db_preferences,
+                message,
+                notices: Vec::new(),
+                low_battery_alert: None,
+                fullscreen: false,
+                last_charge: BTreeMap::new(),
+                stale_seen: BTreeSet::new(),
+                stale_due: None,
+            };
+            app.manage(Shared {
+                model: Mutex::new(model),
+                refresh: AtomicBool::new(true),
+                other_updated: AtomicBool::new(false),
+                scan: AtomicBool::new(false),
+                opening_panel: AtomicBool::new(false),
+                hud: Mutex::new(hud::Hud::default()),
+                capturing: AtomicBool::new(false),
+                capture_cancel: AtomicBool::new(false),
+            });
+            let menu = tray_menu(app.handle())?;
+            let mut builder = TrayIconBuilder::with_id("volt")
+                .menu(&menu)
+                .tooltip(app_title())
+                .show_menu_on_left_click(false)
+                .on_menu_event(tray_action)
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        show_panel(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                builder = builder.icon(icon.clone());
+            }
+            builder.build(app)?;
+            native::watch_activation(activation, app.handle().clone());
+            if !std::env::args().any(|a| a == "--tray") {
+                show_panel(app.handle());
+            }
+            workers(app.handle());
+            Ok(())
+        })
+        .on_window_event(panel::window_event)
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|handle, event| match event {
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            tauri::RunEvent::Exit => {
+                handle.state::<Shared>().hud.lock().unwrap().clear();
+                handle.state::<native::Host>().close();
+            }
+            _ => {}
+        }),
+        Err(e) => native::startup_error(&format!("{APP_NAME} no pudo iniciar. {e}")),
+    }
+}

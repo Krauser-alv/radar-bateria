@@ -1,0 +1,148 @@
+use crate::{domain::Settings, native};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+
+pub fn load(dir: &Path) -> (Settings, Option<String>) {
+    let path = dir.join("settings.json");
+    let result = fs::read(&path);
+    match result {
+        Ok(data) => match parse(&data) {
+            Ok(s) => (s, None),
+            Err(error) => {
+                let backup = dir.join(format!("settings-recovery-{}.json", crate::now()));
+                let message = match fs::rename(path, &backup) {
+                    Ok(()) => format!(
+                        "{error} Se recuperaron los ajustes iniciales. Copia: {}.",
+                        backup.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    Err(_) => format!("{error} Se recuperaron los ajustes iniciales en memoria."),
+                };
+                (Settings::default(), Some(message))
+            }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (Settings::default(), None),
+        Err(e) => (
+            Settings::default(),
+            Some(format!("No se pudo leer la configuración: {e}")),
+        ),
+    }
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
+    if bytes.len() > 262144 {
+        return Err("Archivo de configuración demasiado grande.".into());
+    }
+    let invalid = || "Formato de configuración inválido.".to_string();
+    let mut document: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let fields = document.as_object_mut().ok_or_else(invalid)?;
+    if fields.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+        || !fields.contains_key("version")
+    {
+        for removed in ["rules", "automation", "fullscreen"] {
+            fields.remove(removed);
+        }
+    }
+    if fields
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(1)
+        < 3
+    {
+        if let Some(profiles) = fields
+            .get_mut("profiles")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for profile in profiles
+                .iter_mut()
+                .filter_map(serde_json::Value::as_object_mut)
+            {
+                profile.insert("style".into(), 1.into());
+            }
+        }
+        fields.insert("version".into(), 3.into());
+    }
+    fields.entry("tracked").or_insert(serde_json::Value::Null);
+    for removed in ["tray_battery", "tray_per_device", "tray_device_type"] {
+        fields.remove(removed);
+    }
+    if fields.get("version").and_then(serde_json::Value::as_u64) == Some(3) {
+        for (key, previous) in [("poll_devices_secs", 25), ("poll_secs", 5)] {
+            if fields.get(key).and_then(serde_json::Value::as_u64) == Some(previous) {
+                fields.insert(key.into(), 30.into());
+            }
+        }
+        fields.insert("version".into(), 4.into());
+    }
+    let s: Settings = serde_json::from_value(document).map_err(|_| invalid())?;
+    s.validate()?;
+    Ok(s)
+}
+
+pub fn save(dir: &Path, s: &Settings) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
+    parse(&bytes)?;
+    let temp = dir.join("settings.tmp");
+    let path = dir.join("settings.json");
+    let mut file =
+        fs::File::create(&temp).map_err(|e| format!("No se pudo abrir la copia temporal: {e}"))?;
+    file.write_all(&bytes)
+        .map_err(|e| format!("No se pudo escribir la configuración: {e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("No se pudo sincronizar la configuración: {e}"))?;
+    drop(file);
+    fs::rename(&temp, &path)
+        .or_else(|_| native::move_file(&temp, &path))
+        .map_err(|e| format!("No se pudo sustituir la configuración: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updates_only_the_old_polling_defaults() {
+        let saved = br#"{"version":3,"poll_secs":5,"poll_devices_secs":40}"#;
+        let s = parse(saved).unwrap();
+        assert_eq!((s.poll_secs, s.poll_devices_secs), (30, 40));
+        let customized = br#"{"version":4,"poll_secs":5,"poll_devices_secs":25}"#;
+        let s = parse(customized).unwrap();
+        assert_eq!((s.poll_secs, s.poll_devices_secs), (5, 25));
+    }
+
+    #[test]
+    fn old_rules_are_discarded_and_the_selected_layout_is_preserved() {
+        let old = serde_json::json!({
+            "version": 1,
+            "automation": true,
+            "fullscreen": true,
+            "tray_battery": true,
+            "tray_per_device": true,
+            "tray_device_type": false,
+            "rules": [{ "executable": "game.exe", "profile": "work" }],
+            "active": "work",
+            "profiles": [
+                { "id": "gaming", "name": "Gaming" },
+                { "id": "work", "name": "Trabajo", "opacity": 42 }
+            ],
+            "devices": { "xinput:0": { "alias": "Mi mando" } }
+        });
+        let settings = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(settings.version, 4);
+        assert_eq!(settings.profile(&settings.active).opacity, 42);
+        assert_eq!(settings.devices["xinput:0"].alias, "Mi mando");
+        let upgraded = serde_json::to_value(settings).unwrap();
+        for removed in [
+            "automation",
+            "fullscreen",
+            "rules",
+            "tray_battery",
+            "tray_per_device",
+            "tray_device_type",
+        ] {
+            assert!(upgraded.get(removed).is_none());
+        }
+    }
+}

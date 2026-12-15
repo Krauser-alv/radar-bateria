@@ -1,0 +1,518 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Tier(u8),
+    Percent(u8),
+    Wired,
+    Unknown,
+}
+impl Level {
+    pub fn valid(&self) -> bool {
+        matches!(self, Self::Tier(0..=3) | Self::Percent(0..=100))
+    }
+    pub fn score(&self) -> u8 {
+        match self {
+            Self::Tier(n) => [0, 33, 66, 100][usize::from((*n).min(3))],
+            Self::Percent(n) => *n,
+            _ => 255,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub source: String,
+    pub connection: String,
+    pub level: Level,
+    pub charging: bool,
+    pub at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct KnownDevice {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+}
+
+impl From<&Device> for KnownDevice {
+    fn from(device: &Device) -> Self {
+        Self {
+            id: device.id.clone(),
+            name: device.name.clone(),
+            category: device.category.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeviceOptions {
+    pub alias: String,
+    pub icon: String,
+    pub threshold: Option<u8>,
+    pub hidden: bool,
+    pub stale_days: Option<u8>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManualDevice {
+    pub name: String,
+    pub category: String,
+    pub percent: u8,
+    pub at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HidCalibration {
+    pub name: String,
+    pub category: String,
+    pub usage_page: u16,
+    pub usage: u16,
+    pub report_id: u8,
+    pub offset: usize,
+    pub maximum: u16,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Theme {
+    pub version: u8,
+    pub mode: String,
+    pub background: String,
+    pub text: String,
+    pub accent: String,
+    pub good: String,
+    pub low: String,
+    pub critical: String,
+    pub font: String,
+    pub radius: u8,
+    pub spacing: u8,
+}
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            mode: "system".into(),
+            background: "#34251f".into(),
+            text: "#fff4e8".into(),
+            accent: "#f4ae96".into(),
+            good: "#f4ae96".into(),
+            low: "#ffd48a".into(),
+            critical: "#ff9da9".into(),
+            font: "system".into(),
+            radius: 13,
+            spacing: 8,
+        }
+    }
+}
+impl Theme {
+    fn valid(&self) -> bool {
+        self.version == 1
+            && ["system", "light", "dark", "custom", "contrast"].contains(&self.mode.as_str())
+            && ["system", "mono", "serif"].contains(&self.font.as_str())
+            && self.radius <= 28
+            && (4..=20).contains(&self.spacing)
+            && [
+                &self.background,
+                &self.text,
+                &self.accent,
+                &self.good,
+                &self.low,
+                &self.critical,
+            ]
+            .into_iter()
+            .all(|v| {
+                v.len() == 7
+                    && v.starts_with('#')
+                    && v.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+            })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    Near(u32),
+    Far(u32),
+    Free(f64),
+}
+impl Axis {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Near(n) | Self::Far(n) => *n <= 10000,
+            Self::Free(n) => (0.0..=1.0).contains(n),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Placement {
+    pub monitor: String,
+    pub x: Axis,
+    pub y: Axis,
+}
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            monitor: String::new(),
+            x: Axis::Far(16),
+            y: Axis::Near(16),
+        }
+    }
+}
+impl Placement {
+    fn valid(&self) -> bool {
+        safe(&self.monitor, 256) && self.x.valid() && self.y.valid()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub style: u8,
+    pub size: u8,
+    pub opacity: u8,
+    pub smart: bool,
+    pub alerts: bool,
+    pub horizontal: bool,
+    pub controllers: bool,
+    pub categories: BTreeSet<String>,
+    pub excluded: BTreeSet<String>,
+    pub detached: BTreeSet<String>,
+    pub positions: BTreeMap<String, Placement>,
+    pub theme: Theme,
+    pub threshold: u8,
+    pub tier_threshold: u8,
+}
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            id: "gaming".into(),
+            name: "Gaming".into(),
+            style: 1,
+            size: 100,
+            opacity: 50,
+            smart: true,
+            alerts: true,
+            horizontal: false,
+            controllers: true,
+            categories: BTreeSet::new(),
+            excluded: BTreeSet::new(),
+            detached: BTreeSet::new(),
+            positions: BTreeMap::new(),
+            theme: Theme::default(),
+            threshold: 20,
+            tier_threshold: 1,
+        }
+    }
+}
+impl Profile {
+    fn valid(&self) -> bool {
+        identifier(&self.id)
+            && safe(&self.name, 64)
+            && !self.name.trim().is_empty()
+            && self.style <= 2
+            && [80, 100, 125, 150].contains(&self.size)
+            && (10..=100).contains(&self.opacity)
+            && self.threshold <= 100
+            && self.tier_threshold < 4
+            && self.theme.valid()
+            && self.categories.iter().all(|s| category(s))
+            && ids(&self.excluded)
+            && ids(&self.detached)
+            && self.positions.len() <= 256
+            && self
+                .positions
+                .iter()
+                .all(|(id, p)| safe(id, 256) && p.valid())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    pub version: u8,
+    pub enabled: bool,
+    pub active: String,
+    pub profiles: Vec<Profile>,
+    pub devices: BTreeMap<String, DeviceOptions>,
+    pub tracked: Option<BTreeSet<String>>,
+    pub manual_devices: BTreeMap<String, ManualDevice>,
+    pub calibrated_devices: BTreeMap<String, HidCalibration>,
+    pub shortcut: String,
+    pub shortcut_enabled: bool,
+    pub overlay_game: bool,
+    pub startup: bool,
+    pub startup_minimized: bool,
+    pub compact_cards: bool,
+    pub manual_order: bool,
+    pub device_order: Vec<String>,
+    pub reduce_motion: bool,
+    pub notify_charging: bool,
+    pub notify_charged: bool,
+    pub notify_stale: bool,
+    pub stale_days: u8,
+    pub tray_close: bool,
+    pub poll_secs: u64,
+    pub poll_devices_secs: u64,
+    pub bluetooth: bool,
+    pub history: bool,
+    pub retention: u16,
+    pub migrated: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: 4,
+            enabled: true,
+            active: "gaming".into(),
+            profiles: vec![Profile {
+                name: "General".into(),
+                controllers: false,
+                ..Profile::default()
+            }],
+            devices: BTreeMap::new(),
+            tracked: Some(BTreeSet::new()),
+            manual_devices: BTreeMap::new(),
+            calibrated_devices: BTreeMap::new(),
+            shortcut: "Ctrl+Alt+B".into(),
+            shortcut_enabled: true,
+            overlay_game: false,
+            startup: false,
+            startup_minimized: true,
+            compact_cards: false,
+            manual_order: false,
+            device_order: Vec::new(),
+            reduce_motion: false,
+            notify_charging: false,
+            notify_charged: false,
+            notify_stale: false,
+            stale_days: 7,
+            tray_close: true,
+            poll_secs: 30,
+            poll_devices_secs: 30,
+            bluetooth: true,
+            history: true,
+            retention: 90,
+            migrated: false,
+        }
+    }
+}
+impl Settings {
+    pub fn validate(&self) -> Result<(), String> {
+        let entries: BTreeSet<_> = self.profiles.iter().map(|p| p.id.as_str()).collect();
+        let valid = self.version == 4
+            && self.profiles.len() <= 32
+            && entries.len() == self.profiles.len()
+            && entries.contains("gaming")
+            && entries.contains(self.active.as_str())
+            && self.profiles.iter().all(Profile::valid)
+            && self.devices.len() <= 256
+            && self.tracked.as_ref().is_none_or(ids)
+            && self.manual_devices.len() <= 256
+            && self.manual_devices.iter().all(|(id, device)| {
+                safe(id, 256)
+                    && safe(&device.name, 100)
+                    && !device.name.is_empty()
+                    && category(&device.category)
+                    && device.percent <= 100
+            })
+            && self.calibrated_devices.len() <= 32
+            && self.calibrated_devices.iter().all(|(id, device)| {
+                safe(id, 256)
+                    && safe(&device.name, 100)
+                    && !device.name.is_empty()
+                    && category(&device.category)
+                    && device.usage_page >= 0xff00
+                    && (1..=127).contains(&device.offset)
+                    && (1..=25500).contains(&device.maximum)
+            })
+            && self.devices.iter().all(|(id, d)| {
+                safe(id, 256)
+                    && safe(&d.alias, 80)
+                    && (d.icon.is_empty() || category(&d.icon))
+                    && d.threshold.is_none_or(|n| n <= 100)
+                    && d.stale_days.is_none_or(|n| n <= 14)
+            })
+            && (1..=14).contains(&self.stale_days)
+            && (2..=60).contains(&self.poll_secs)
+            && (10..=60).contains(&self.poll_devices_secs)
+            && self.device_order.len() <= 256
+            && self.device_order.iter().all(|id| safe(id, 256))
+            && (7..=365).contains(&self.retention)
+            && (self.shortcut.is_empty() || shortcut(&self.shortcut).is_some());
+        valid
+            .then_some(())
+            .ok_or_else(|| "Hay valores de configuración inválidos.".into())
+    }
+    pub fn profile(&self, id: &str) -> &Profile {
+        self.profiles
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap_or(&self.profiles[0])
+    }
+
+    pub fn tracks(&self, id: &str) -> bool {
+        self.tracked
+            .as_ref()
+            .is_none_or(|tracked| tracked.contains(id))
+    }
+
+    pub fn active_shortcut(&self) -> &str {
+        if self.shortcut_enabled {
+            &self.shortcut
+        } else {
+            ""
+        }
+    }
+}
+
+pub fn shortcut(text: &str) -> Option<(u32, u32)> {
+    let mut parts: Vec<_> = text.split('+').map(str::trim).collect();
+    let key = parts.pop()?.to_ascii_uppercase();
+    let mut mods = 0;
+    for modifier in parts {
+        let bit = match modifier.to_ascii_lowercase().as_str() {
+            "alt" => 1,
+            "ctrl" => 2,
+            "shift" => 4,
+            "win" => 8,
+            _ => return None,
+        };
+        if mods & bit != 0 {
+            return None;
+        }
+        mods |= bit;
+    }
+    let key = match key.as_bytes() {
+        [k @ (b'A'..=b'Z' | b'0'..=b'9')] => u32::from(*k),
+        _ => {
+            111 + key
+                .strip_prefix('F')?
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=12).contains(n))?
+        }
+    };
+    (mods != 0).then_some((mods | 0x4000, key))
+}
+
+fn category(s: &str) -> bool {
+    ["controller", "mouse", "keyboard", "headset", "other"].contains(&s)
+}
+fn safe(s: &str, max: usize) -> bool {
+    s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+fn ids(v: &BTreeSet<String>) -> bool {
+    v.len() <= 256 && v.iter().all(|s| safe(s, 256))
+}
+fn identifier(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 48 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+pub fn selectable(d: &Device, settings: &Settings, now: u64) -> bool {
+    d.level.valid()
+        && d.source != "manual"
+        && settings.tracks(&d.id)
+        && recent(d, settings, now)
+        && !settings
+            .devices
+            .get(&d.id)
+            .is_some_and(|prefs| prefs.hidden)
+}
+
+pub fn recent(d: &Device, settings: &Settings, now: u64) -> bool {
+    let limit = if d.source == "xinput" {
+        settings.poll_secs.max(10) + 5
+    } else {
+        settings.poll_devices_secs + 45
+    };
+    now.saturating_sub(d.at) <= limit
+}
+
+pub fn overlay_candidate(d: &Device, settings: &Settings) -> bool {
+    d.source != "manual"
+        && settings.tracks(&d.id)
+        && !settings
+            .devices
+            .get(&d.id)
+            .is_some_and(|prefs| prefs.hidden)
+}
+
+pub fn included(d: &Device, p: &Profile) -> bool {
+    !p.excluded.contains(&d.id)
+        && (!p.controllers || d.category == "controller")
+        && (p.categories.is_empty() || p.categories.contains(&d.category))
+}
+
+pub fn is_low(d: &Device, p: &Profile, options: Option<&DeviceOptions>, was_low: bool) -> bool {
+    let early = options.and_then(|o| o.threshold);
+    !d.charging
+        && match d.level {
+            Level::Tier(n) => n <= early.unwrap_or(p.tier_threshold).min(3),
+            Level::Percent(n) => {
+                n <= early
+                    .unwrap_or(p.threshold)
+                    .saturating_add(if was_low { 4 } else { 0 })
+            }
+            _ => false,
+        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn active_selector_is_independent_of_overlay_preference() {
+        let mut s = Settings::default();
+        s.tracked = None;
+        let now = 100;
+        let mut devices: Vec<_> = (0..15)
+            .map(|n| Device {
+                id: format!("pad:{n}"),
+                name: "Xbox".into(),
+                category: "controller".into(),
+                source: "xinput".into(),
+                connection: "wireless".into(),
+                level: Level::Tier(0),
+                charging: false,
+                at: if n < 2 { now } else { 1 },
+            })
+            .collect();
+        s.profiles[0].excluded.insert("pad:0".into());
+        let select = |d: &Device| selectable(d, &s, now);
+        assert_eq!(devices.iter().filter(|d| select(d)).count(), 2);
+        assert_eq!(
+            devices
+                .iter()
+                .filter(|d| select(d) && included(d, &s.profiles[0]))
+                .count(),
+            1
+        );
+        devices[0].level = Level::Wired;
+        assert!(!select(&devices[0]));
+        assert!(overlay_candidate(&devices[0], &s));
+        devices[0].level = Level::Tier(2);
+        assert!(select(&devices[0]));
+        assert!(!included(&devices[0], &s.profiles[0]));
+    }
+    #[test]
+    fn validation_rejects_executable_css_and_unsupported_schema() {
+        let mut s = Settings::default();
+        assert!(s.validate().is_ok());
+        s.profiles[0].theme.background = "url(https://example.invalid)".into();
+        assert!(s.validate().is_err());
+    }
+}

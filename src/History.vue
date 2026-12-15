@@ -1,0 +1,155 @@
+<script setup>
+import {computed,onMounted,ref,watch} from 'vue'
+import {invoke} from '@tauri-apps/api/core'
+import {BatteryMedium,Download,Trash2} from 'lucide-vue-next'
+import {csv,labels,sources} from './model.js'
+const props=defineProps({native:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
+const device=ref(props.initialDevice),days=ref(props.initialDays),view=ref({devices:[],points:[],sessions:0,hours:0})
+const loading=ref(false),available=ref(false),busy=ref(false),status=ref('')
+const confirmation=ref(null),dialog=ref(null)
+const selectedName=computed(()=>view.value.devices.find(([id])=>id===device.value)?.[1])
+const canExport=computed(()=>available.value && !loading.value && !busy.value && view.value.points.length>0)
+const canSplit=computed(()=>available.value && !loading.value && !busy.value && props.enabled && Boolean(selectedName.value))
+const canClear=computed(()=>available.value && !loading.value && !busy.value && (device.value?Boolean(selectedName.value):view.value.devices.length>0))
+let request=0
+async function load(){
+  if (!props.native) return
+  const id=++request
+  loading.value=true
+  try {
+    const result=await invoke('history_view',{device:device.value||null,days:days.value})
+    if(id===request){
+      view.value=result
+      available.value=true
+    }
+  }catch(error){
+    if(id===request){
+      available.value=false
+      props.onError(error)
+    }
+  }finally{
+    if(id===request) loading.value=false
+  }
+}
+onMounted(load)
+watch([device,days],()=>{
+  status.value=''
+  void load()
+})
+watch(()=>props.revision,load)
+const series=computed(()=>{
+  const all=view.value.points
+  if (!device.value || !all.length) return null
+  const range=Math.max(1,all.at(-1).until-all[0].at)
+  const kind=all.at(-1).kind
+  const matching=all.filter(p=>p.kind===kind)
+  const segments=[]
+  for(const p of matching){
+    const x=12+(p.at-all[0].at)/range*576
+    const end=12+(p.until-all[0].at)/range*576
+    const y=108-(p.level/(kind==='tier'?3:100))*96
+    if(segments.at(-1)?.id!==p.session) segments.push({id:p.session,path:[],charging:p.charging})
+    segments.at(-1).path.push([x,y],[end,y])
+  }
+  return {kind,segments,from:new Date(all[0].at*1000),end:new Date(all.at(-1).until*1000)}
+})
+async function exportCsv(){
+  if(!canExport.value) return
+  busy.value=true
+  status.value=''
+  try {
+    if(await invoke('export_history_csv',{contents:'\ufeff'+csv(view.value.points)})) status.value='CSV guardado.'
+  }catch(error){props.onError(error)}
+  finally{busy.value=false}
+}
+async function recordReplacement(){
+  if(!canSplit.value) return
+  busy.value=true
+  status.value=''
+  try {
+    await invoke('history_action',{kind:'split',device:device.value})
+    status.value='Cambio de pilas registrado. La próxima lectura iniciará una sesión nueva.'
+    await load()
+  }catch(error){props.onError(error)}
+  finally{busy.value=false}
+}
+function askToClear(){
+  if(!canClear.value) return
+  confirmation.value={id:device.value||null,name:selectedName.value}
+  dialog.value.showModal()
+}
+function closeConfirmation(){
+  dialog.value.close()
+}
+async function clearHistory(){
+  if(!confirmation.value || busy.value) return
+  const {id}=confirmation.value
+  busy.value=true
+  status.value=''
+  try {
+    await invoke('history_action',{kind:'clear',device:id})
+    closeConfirmation()
+    await load()
+    status.value=id?'Historial del dispositivo borrado.':'Historial borrado.'
+  }catch(error){props.onError(error)}
+  finally{busy.value=false}
+}
+</script>
+<template>
+  <section class="card">
+    <div class="section-heading"><div><h2>Sesiones de batería</h2><p>Lecturas guardadas en este equipo.</p></div></div>
+    <div class="field-grid">
+      <label>Dispositivo<select v-model="device" :disabled="busy"><option value="">Todos los dispositivos</option><option v-if="device && !selectedName" :value="device">Dispositivo sin historial</option><option v-for="[id,name] in view.devices" :key="id" :value="id">{{name}}</option></select></label>
+      <label>Periodo<select v-model.number="days" :disabled="busy"><option :value="7">7 días</option><option :value="30">30 días</option><option :value="90">90 días</option><option :value="365">365 días</option></select></label>
+    </div>
+    <p v-if="!enabled" role="status">El registro está pausado.</p>
+    <div class="metrics"><div><strong>{{view.sessions}}</strong><span>Sesiones</span></div><div><strong>{{view.hours.toLocaleString('es-MX',{maximumFractionDigits:2})}} h</strong><span>Descarga observada</span></div></div>
+    <div v-if="series" class="chart">
+      <svg viewBox="0 0 600 120" role="img" :aria-label="series.kind==='tier'?'Niveles XInput por sesión':'Porcentaje de batería por sesión'">
+        <path v-for="y in [12,44,76,108]" :key="y" :d="'M 12 '+y+' H 588'" class="chart-grid"/>
+        <polyline v-for="g in series.segments" :key="g.id" :points="g.path.map(p=>p.join(',')).join(' ')" :class="{charging:g.charging}"/>
+      </svg>
+      <div class="chart-dates"><span>{{series.from.toLocaleDateString('es-MX')}}</span><span>{{series.end.toLocaleDateString('es-MX')}}</span></div>
+      <small v-if="series.kind==='tier'">{{labels.join(' · ')}}</small>
+    </div>
+    <p v-else class="muted">{{loading?'Cargando lecturas…':view.points.length?'Elige un dispositivo para ver su curva.':'Aún no hay lecturas en este periodo.'}}</p>
+    <div v-if="device" class="summary">
+      <strong v-if="view.estimate">{{view.estimate.low_minutes}}–{{view.estimate.high_minutes}} min hasta {{view.estimate.target}}</strong>
+      <strong v-else>Aprendiendo</strong>
+      <p>{{view.estimate ? view.estimate.cycles+' ciclos comparables.' : 'Hacen falta ciclos comparables con transiciones observadas y una lectura activa.'}}</p>
+      <p v-if="view.estimate?.evaluated">Evaluación temporal · {{view.estimate.evaluated}} ciclos · error mediano {{view.estimate.median_error_minutes}} min · cobertura {{view.estimate.interval_coverage}} %</p>
+    </div>
+    <div class="actions history-actions">
+      <button type="button" :disabled="!canExport" @click="exportCsv"><Download :size="15" aria-hidden="true"/> Exportar CSV</button>
+      <button type="button" :disabled="!canSplit" @click="recordReplacement"><BatteryMedium :size="15" aria-hidden="true"/> Cambié las pilas</button>
+      <button type="button" class="danger" :disabled="!canClear" @click="askToClear"><Trash2 :size="15" aria-hidden="true"/> {{device?'Borrar historial del dispositivo':'Borrar historial'}}</button>
+    </div>
+    <div v-if="!loading && !busy" class="history-hints">
+      <p v-if="!available">El historial local no está disponible.</p>
+      <template v-else>
+        <p v-if="!canExport">Exportar CSV requiere lecturas en el periodo seleccionado.</p>
+        <p v-if="!canSplit">{{enabled?'Selecciona un dispositivo con lecturas guardadas para registrar el cambio de pilas.':'Activa el registro de lecturas para registrar un cambio de pilas.'}}</p>
+        <p v-if="!canClear">{{device?'Este dispositivo no tiene historial que borrar.':'No hay historial guardado para borrar.'}}</p>
+      </template>
+    </div>
+    <p v-if="status" class="history-status" role="status">{{status}}</p>
+    <dialog ref="dialog" class="history-confirmation" aria-labelledby="history-clear-title" :aria-describedby="enabled?'history-clear-description history-clear-future':'history-clear-description'"
+      @close="confirmation=null" @cancel="busy && $event.preventDefault()">
+      <h2 id="history-clear-title">{{confirmation?.id?'¿Borrar el historial del dispositivo?':'¿Borrar todo el historial?'}}</h2>
+      <p id="history-clear-description" v-if="confirmation?.id">Se eliminarán las lecturas y estimaciones de <strong>{{confirmation.name}}</strong>. El dispositivo seguirá en seguimiento.</p>
+      <p id="history-clear-description" v-else>Se eliminarán las lecturas y estimaciones de todos los dispositivos. Tus dispositivos seguirán en seguimiento.</p>
+      <p v-if="enabled" id="history-clear-future">Las próximas lecturas se seguirán guardando.</p>
+      <div class="actions">
+        <button type="button" autofocus :disabled="busy" @click="closeConfirmation">Cancelar</button>
+        <button type="button" class="confirm-delete" :disabled="busy" @click="clearHistory"><Trash2 :size="15" aria-hidden="true"/> {{busy?'Borrando…':'Borrar historial'}}</button>
+      </div>
+    </dialog>
+    <details v-if="view.points.length" class="history-details"><summary>Lecturas recientes</summary>
+      <div v-for="(p,i) in view.points.slice(-15).reverse()" :key="i" class="reading-line">
+        <span>{{p.name}} <small>{{sources[p.source]||p.source}}</small></span>
+        <strong>{{p.kind==='tier'?labels[p.level]:p.level+' %'}}{{p.charging?' · Cargando':''}}</strong>
+        <time>{{new Date(p.at*1000).toLocaleString('es-MX')}}</time>
+      </div>
+    </details>
+  </section>
+</template>

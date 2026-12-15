@@ -1,0 +1,938 @@
+use crate::domain::{Device, KnownDevice, Level};
+use crate::{domain::Settings, storage};
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::{c_char, c_int, c_void, CStr, CString},
+    path::Path,
+    ptr,
+};
+
+#[link(name = "winsqlite3", kind = "raw-dylib")]
+extern "C" {
+    fn sqlite3_open(filename: *const c_char, out: *mut *mut c_void) -> c_int;
+    fn sqlite3_open_v2(
+        filename: *const c_char,
+        out: *mut *mut c_void,
+        flags: c_int,
+        vfs: *const c_char,
+    ) -> c_int;
+    fn sqlite3_close(db: *mut c_void) -> c_int;
+    fn sqlite3_errmsg(db: *mut c_void) -> *const c_char;
+    fn sqlite3_exec(
+        db: *mut c_void,
+        sql: *const c_char,
+        callback: Option<
+            unsafe extern "C" fn(*mut c_void, c_int, *mut *mut c_char, *mut *mut c_char) -> c_int,
+        >,
+        ctx: *mut c_void,
+        err: *mut *mut c_char,
+    ) -> c_int;
+}
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\0', "�").replace('\'', "''"))
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Point {
+    pub device: String,
+    pub name: String,
+    pub source: String,
+    pub session: i64,
+    pub at: u64,
+    pub until: u64,
+    pub kind: String,
+    pub level: u8,
+    pub charging: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Estimate {
+    pub low_minutes: u64,
+    pub high_minutes: u64,
+    pub cycles: usize,
+    pub target: String,
+    pub median_error_minutes: Option<u64>,
+    pub interval_coverage: Option<u8>,
+    pub evaluated: usize,
+}
+#[derive(Serialize)]
+pub struct HistoryView {
+    pub points: Vec<Point>,
+    pub devices: Vec<(String, String)>,
+    pub estimate: Option<Estimate>,
+    pub hours: f64,
+    pub sessions: usize,
+}
+
+#[derive(Serialize)]
+pub struct BatteryTime {
+    pub low_minutes: u64,
+    pub high_minutes: u64,
+    pub target: String,
+    pub recent: bool,
+}
+
+pub struct CardSeries {
+    pub points: Vec<Point>,
+    active_session: Option<i64>,
+}
+
+impl CardSeries {
+    pub fn battery_time(&self, device: &Device) -> Option<BatteryTime> {
+        if device.charging || !device.level.valid() {
+            return None;
+        }
+        let last = self.points.last()?;
+        let level = match device.level {
+            Level::Percent(value) if last.kind == "percent" => value,
+            Level::Tier(value) if last.kind == "tier" => value,
+            _ => return None,
+        };
+        if last.charging
+            || last.level != level
+            || last.source != device.source
+            || device.at.saturating_sub(last.until) > 65
+        {
+            return None;
+        }
+        if let Some(estimate) = (self.active_session == Some(last.session))
+            .then(|| predict(&self.points))
+            .flatten()
+        {
+            return Some(BatteryTime {
+                low_minutes: estimate.low_minutes,
+                high_minutes: estimate.high_minutes,
+                target: estimate.target,
+                recent: false,
+            });
+        }
+        recent_battery_time(&self.points)
+    }
+}
+
+struct Active {
+    row: i64,
+    session: i64,
+    sample: Device,
+    seen: u64,
+    split_next: bool,
+}
+pub struct History {
+    db: *mut c_void,
+    active: BTreeMap<String, Active>,
+    seq: i64,
+    cleaned: u64,
+}
+// The desktop state owns the connection and serializes all access with a mutex.
+unsafe impl Send for History {}
+impl Drop for History {
+    fn drop(&mut self) {
+        unsafe { sqlite3_close(self.db) };
+    }
+}
+
+impl History {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let mut history = Self::connect(path, false)?;
+        history.query("PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL,
+            session INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, kind TEXT NOT NULL, level INTEGER NOT NULL, charging INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS readings_device_time ON readings(device, at);
+            CREATE INDEX IF NOT EXISTS readings_time ON readings(at);
+            CREATE TABLE IF NOT EXISTS device_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);")?;
+        history.seq = history
+            .query("SELECT COALESCE(MAX(id),0) FROM readings")?
+            .first()
+            .and_then(|r| r[0].parse().ok())
+            .unwrap_or(0);
+        Ok(history)
+    }
+
+    pub fn open_reader(path: &Path) -> Result<Self, String> {
+        let reader = Self::connect(path, true)?;
+        reader.query("PRAGMA busy_timeout=25;")?;
+        Ok(reader)
+    }
+
+    pub fn begin_read(&self) -> Result<(), String> {
+        // SQLite starts its read snapshot at the first table access.
+        self.query("BEGIN; SELECT at FROM readings LIMIT 1;")?;
+        Ok(())
+    }
+
+    fn connect(path: &Path, read_only: bool) -> Result<Self, String> {
+        let path = CString::new(path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+        let mut db = ptr::null_mut();
+        let code = unsafe {
+            const SQLITE_OPEN_READONLY: c_int = 1;
+            if read_only {
+                sqlite3_open_v2(path.as_ptr(), &mut db, SQLITE_OPEN_READONLY, ptr::null())
+            } else {
+                sqlite3_open(path.as_ptr(), &mut db)
+            }
+        };
+        let history = Self {
+            db,
+            active: BTreeMap::new(),
+            seq: 0,
+            cleaned: 0,
+        };
+        if code != 0 {
+            return Err(history.error());
+        }
+        Ok(history)
+    }
+    fn error(&self) -> String {
+        if self.db.is_null() {
+            return "SQLite no disponible".into();
+        }
+        unsafe { CStr::from_ptr(sqlite3_errmsg(self.db)) }
+            .to_string_lossy()
+            .into_owned()
+    }
+    fn query(&self, sql: &str) -> Result<Vec<Vec<String>>, String> {
+        unsafe extern "C" fn collect(
+            ctx: *mut c_void,
+            n: c_int,
+            values: *mut *mut c_char,
+            _: *mut *mut c_char,
+        ) -> c_int {
+            let rows = &mut *ctx.cast::<Vec<Vec<String>>>();
+            rows.push(
+                std::slice::from_raw_parts(values, n as usize)
+                    .iter()
+                    .map(|&p| {
+                        if p.is_null() {
+                            String::new()
+                        } else {
+                            CStr::from_ptr(p).to_string_lossy().into_owned()
+                        }
+                    })
+                    .collect(),
+            );
+            0
+        }
+        let sql = CString::new(sql).map_err(|e| e.to_string())?;
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let code = unsafe {
+            sqlite3_exec(
+                self.db,
+                sql.as_ptr(),
+                Some(collect),
+                (&mut rows as *mut Vec<Vec<String>>).cast(),
+                ptr::null_mut(),
+            )
+        };
+        if code == 0 {
+            Ok(rows)
+        } else {
+            Err(self.error())
+        }
+    }
+
+    pub fn load_preferences(&self) -> Result<Option<Settings>, String> {
+        self.query("SELECT json FROM preferences WHERE id=1")?
+            .first()
+            .map(|row| storage::parse(row[0].as_bytes()))
+            .transpose()
+    }
+
+    pub fn save_preferences(&self, settings: &Settings) -> Result<(), String> {
+        let json = serde_json::to_string(settings).map_err(|e| e.to_string())?;
+        storage::parse(json.as_bytes())?;
+        self.query(&format!(
+            "INSERT OR REPLACE INTO preferences VALUES (1,{})",
+            quote(&json)
+        ))?;
+        Ok(())
+    }
+
+    pub fn record(&mut self, devices: &[Device], now: u64, retention: u16) -> Result<(), String> {
+        if now.saturating_sub(self.cleaned) >= 3600 {
+            self.query(&format!(
+                "DELETE FROM readings WHERE until < {}",
+                now.saturating_sub(u64::from(retention) * 86400)
+            ))?;
+            self.cleaned = now;
+        }
+        let present: BTreeSet<_> = devices
+            .iter()
+            .filter(|d| d.level.valid() && d.source != "demo")
+            .map(|d| d.id.as_str())
+            .collect();
+        self.active.retain(|id, _| present.contains(id.as_str()));
+        for d in devices.iter().filter(|d| present.contains(d.id.as_str())) {
+            let previous = self.active.get(&d.id);
+            if previous.is_some_and(|a| a.sample.at >= d.at) {
+                continue;
+            }
+            let (kind, level) = match d.level {
+                Level::Tier(n) => ("tier", n),
+                Level::Percent(n) => ("percent", n),
+                _ => continue,
+            };
+            let continuous = previous.filter(|a| {
+                !a.split_next
+                    && d.at.saturating_sub(a.seen) <= 65
+                    && d.source == a.sample.source
+                    && d.charging == a.sample.charging
+                    && d.level.score() <= a.sample.level.score()
+            });
+            if let Some(a) = continuous.filter(|a| a.sample.level == d.level) {
+                self.query(&format!(
+                    "UPDATE readings SET until={} WHERE id={}",
+                    d.at, a.row
+                ))?;
+                if let Some(a) = self.active.get_mut(&d.id) {
+                    a.seen = d.at;
+                    a.sample.at = d.at;
+                }
+                continue;
+            }
+            self.seq += 1;
+            let session = continuous.map_or(self.seq, |a| a.session);
+            self.query(&format!(
+                "INSERT INTO readings VALUES({},{},{},{},{},{},{},{},{},{})",
+                self.seq,
+                quote(&d.id),
+                quote(&d.name),
+                quote(&d.source),
+                session,
+                d.at,
+                d.at,
+                quote(kind),
+                level,
+                u8::from(d.charging)
+            ))?;
+            self.active.insert(
+                d.id.clone(),
+                Active {
+                    row: self.seq,
+                    session,
+                    sample: d.clone(),
+                    seen: d.at,
+                    split_next: false,
+                },
+            );
+        }
+        Ok(())
+    }
+    pub fn split_next(&mut self, id: &str) {
+        if let Some(active) = self.active.get_mut(id) {
+            active.split_next = true;
+        }
+    }
+    pub fn reset_sessions(&mut self) {
+        self.active.clear();
+    }
+    pub fn clear(&mut self, id: Option<&str>) -> Result<(), String> {
+        match id {
+            Some(id) => {
+                self.query(&format!("DELETE FROM readings WHERE device={}", quote(id)))?;
+                self.active.remove(id);
+            }
+            None => {
+                self.query("DELETE FROM readings")?;
+                self.reset_sessions();
+            }
+        }
+        Ok(())
+    }
+    pub fn latest_devices(&self) -> Result<Vec<(String, String, u64)>, String> {
+        Ok(self
+            .query("SELECT device,name,MAX(until) FROM readings GROUP BY device")?
+            .into_iter()
+            .filter_map(|row| Some((row[0].clone(), row[1].clone(), row[2].parse().ok()?)))
+            .collect())
+    }
+
+    pub fn known_devices(&self) -> Result<Vec<KnownDevice>, String> {
+        Ok(self
+            .query("SELECT id,name,category FROM device_catalog")?
+            .into_iter()
+            .filter_map(|row| {
+                let [id, name, category] = <[String; 3]>::try_from(row).ok()?;
+                Some(KnownDevice { id, name, category })
+            })
+            .collect())
+    }
+
+    pub fn remember_device(&self, device: &KnownDevice) -> Result<(), String> {
+        self.query(&format!(
+            "INSERT INTO device_catalog (id,name,category) VALUES ({},{},{}) \
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category",
+            quote(&device.id),
+            quote(&device.name),
+            quote(&device.category)
+        ))
+        .map(|_| ())
+    }
+
+    fn points(&self, filter: &str, since: u64) -> Result<Vec<Point>, String> {
+        Ok(self
+            .query(&format!(
+                "SELECT device,name,source,session,at,until,kind,level,charging
+            FROM readings WHERE until>={since}{filter} ORDER BY at,id"
+            ))?
+            .into_iter()
+            .filter_map(|r| {
+                Some(Point {
+                    device: r[0].clone(),
+                    name: r[1].clone(),
+                    source: r[2].clone(),
+                    session: r[3].parse().ok()?,
+                    at: r[4].parse().ok()?,
+                    until: r[5].parse().ok()?,
+                    kind: r[6].clone(),
+                    level: r[7].parse().ok()?,
+                    charging: r[8] == "1",
+                })
+            })
+            .collect())
+    }
+
+    pub fn active_card_series(&self, devices: &[Device]) -> BTreeMap<String, CardSeries> {
+        devices
+            .iter()
+            .map(|device| {
+                let active_session = self
+                    .active
+                    .get(&device.id)
+                    .filter(|active| !active.split_next)
+                    .map(|active| active.session);
+                (
+                    device.id.clone(),
+                    CardSeries {
+                        points: Vec::new(),
+                        active_session,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    pub fn read_card_series(
+        &self,
+        series: &mut BTreeMap<String, CardSeries>,
+        since: u64,
+    ) -> Result<(), String> {
+        if series.is_empty() {
+            return Ok(());
+        }
+        let ids = series
+            .keys()
+            .map(|id| quote(id))
+            .collect::<Vec<_>>()
+            .join(",");
+        for point in self.points(&format!(" AND device IN ({ids})"), since)? {
+            if let Some(device) = series.get_mut(&point.device) {
+                device.points.push(point);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn view(&self, device: Option<&str>, since: u64) -> Result<HistoryView, String> {
+        let devices = self
+            .query("SELECT device,MAX(name) FROM readings GROUP BY device ORDER BY MAX(name)")?
+            .into_iter()
+            .map(|r| (r[0].clone(), r[1].clone()))
+            .collect();
+        let filter = device
+            .map(|id| format!(" AND device={}", quote(id)))
+            .unwrap_or_default();
+        let points = self.points(&filter, since)?;
+        let sessions = points
+            .iter()
+            .map(|p| p.session)
+            .collect::<BTreeSet<_>>()
+            .len();
+        let hours = points
+            .iter()
+            .filter(|p| !p.charging)
+            .map(|p| p.until.saturating_sub(p.at.max(since)))
+            .sum::<u64>() as f64
+            / 3600.0;
+        let estimate = device
+            .and_then(|id| self.active.get(id))
+            .filter(|active| !active.split_next)
+            .and_then(|active| {
+                predict(&points)
+                    .filter(|_| points.last().is_some_and(|p| p.session == active.session))
+            });
+        Ok(HistoryView {
+            points,
+            devices,
+            estimate,
+            hours,
+            sessions,
+        })
+    }
+}
+
+fn quantile(data: &[f64], q: f64) -> f64 {
+    let mut sorted = data.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let index = (sorted.len() - 1) as f64 * q;
+    let low = index.floor() as usize;
+    let high = index.ceil() as usize;
+    sorted[low] + (sorted[high] - sorted[low]) * (index - low as f64)
+}
+
+fn recent_battery_time(points: &[Point]) -> Option<BatteryTime> {
+    let last = points.last()?;
+    let target = 10;
+    if last.kind != "percent" || last.level <= target || last.charging {
+        return None;
+    }
+    let mut rates = Vec::new();
+    let mut seconds = 0;
+    let mut points_lost = 0;
+    for pair in points.windows(2).rev().take(8) {
+        let [earlier, later] = [&pair[0], &pair[1]];
+        if earlier.session != last.session
+            || earlier.kind != last.kind
+            || earlier.source != last.source
+            || earlier.charging
+            || later.at.saturating_sub(earlier.until) > 65
+        {
+            break;
+        }
+        let drop = earlier.level.checked_sub(later.level)?;
+        let duration = later.at.saturating_sub(earlier.at);
+        if !(1..=12).contains(&drop) || duration < 90 {
+            break;
+        }
+        rates.push(duration as f64 / f64::from(drop));
+        seconds += duration;
+        points_lost += u64::from(drop);
+    }
+    if rates.len() < 2 || points_lost < 3 || seconds < 600 {
+        return None;
+    }
+    let low = quantile(&rates, 0.1);
+    let high = quantile(&rates, 0.9);
+    if high / low > 3.0 {
+        return None;
+    }
+    let remaining = f64::from(last.level - target) / 60.0;
+    Some(BatteryTime {
+        low_minutes: (low * remaining).floor() as u64,
+        high_minutes: (high * remaining).ceil() as u64,
+        target: "10 %".into(),
+        recent: true,
+    })
+}
+
+fn predict(points: &[Point]) -> Option<Estimate> {
+    let last = points.last()?;
+    let tier = last.kind == "tier";
+    let target = if tier { 0 } else { 10 };
+    if last.charging || last.level <= target {
+        return None;
+    }
+    let mut sessions: BTreeMap<i64, Vec<&Point>> = BTreeMap::new();
+    for p in points.iter().filter(|p| {
+        !p.charging && p.session != last.session && p.kind == last.kind && p.source == last.source
+    }) {
+        sessions.entry(p.session).or_default().push(p);
+    }
+    let mut data = Vec::new();
+    let elapsed = if tier {
+        points
+            .iter()
+            .find(|p| p.session == last.session && p.level == last.level)
+            .filter(|p| points.iter().any(|q| q.session == p.session && q.at < p.at))
+            .map_or(0, |p| last.until.saturating_sub(p.at)) as f64
+    } else {
+        0.0
+    };
+    for cycle in sessions.values() {
+        let end = cycle.last()?;
+        if end.level > target {
+            continue;
+        }
+        if tier {
+            let Some((index, start)) = cycle
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.level == last.level)
+            else {
+                continue;
+            };
+            if index == 0 || end.at.saturating_sub(start.at) < 60 {
+                continue;
+            }
+            if cycle[index..]
+                .windows(2)
+                .any(|p| p[0].level != p[1].level + 1 || p[1].at.saturating_sub(p[0].until) > 65)
+            {
+                continue;
+            }
+            data.push(end.at.saturating_sub(start.at) as f64);
+        } else {
+            let Some(start) = cycle.first() else {
+                continue;
+            };
+            if start.level < 70 || cycle.len() < 4 || end.at.saturating_sub(start.at) < 1800 {
+                continue;
+            }
+            let rates: Vec<_> = cycle
+                .windows(2)
+                .filter_map(|p| {
+                    let drop = p[0].level.checked_sub(p[1].level)?;
+                    let time = p[1].at.saturating_sub(p[0].at);
+                    (drop > 0
+                        && drop <= 12
+                        && time >= 90
+                        && p[1].at.saturating_sub(p[0].until) <= 65)
+                        .then(|| time as f64 / f64::from(drop))
+                })
+                .collect();
+            if rates.len() < 3 {
+                continue;
+            }
+            data.push(quantile(&rates, 0.5) * f64::from(last.level - target));
+        }
+    }
+    if data.len() < 3 {
+        return None;
+    }
+    let low = quantile(&data, 0.1);
+    let high = quantile(&data, 0.9);
+    if low <= elapsed || high / low > 3.0 {
+        return None;
+    }
+    let mut errors = Vec::new();
+    let mut hits = 0;
+    for (i, actual) in data.iter().enumerate().skip(3) {
+        let train = &data[..i];
+        errors.push((quantile(train, 0.5) - actual).abs());
+        if (quantile(train, 0.1)..=quantile(train, 0.9)).contains(actual) {
+            hits += 1;
+        }
+    }
+    Some(Estimate {
+        low_minutes: ((low - elapsed) / 60.0).floor() as u64,
+        high_minutes: ((high - elapsed) / 60.0).ceil() as u64,
+        cycles: data.len(),
+        target: if tier { "Crítica" } else { "10 %" }.into(),
+        median_error_minutes: (!errors.is_empty())
+            .then(|| (quantile(&errors, 0.5) / 60.0).round() as u64),
+        interval_coverage: (!errors.is_empty()).then(|| (hits * 100 / errors.len()) as u8),
+        evaluated: errors.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "medición manual, incluye un historial sintético grande"]
+    fn card_series_lock_cost() {
+        use std::{sync::Mutex, time::Instant};
+
+        let path = std::env::temp_dir().join(format!("volt-lock-{}.sqlite3", std::process::id()));
+        let history = Mutex::new(History::open(&path).unwrap());
+        for (device_count, rows_per_device) in [(4, 240), (24, 7200)] {
+            let devices: Vec<_> = (1..=device_count)
+                .map(|id| Device {
+                    id: format!("device:{id}"),
+                    name: "Test".into(),
+                    category: "headset".into(),
+                    connection: "wireless".into(),
+                    source: "ble".into(),
+                    level: Level::Percent(50),
+                    charging: false,
+                    at: rows_per_device * 30,
+                })
+                .collect();
+            {
+                let db = history.lock().unwrap();
+                db.query("DELETE FROM readings").unwrap();
+                db.query(&format!(
+                    "WITH RECURSIVE devices(d) AS (SELECT 1 UNION ALL SELECT d+1 FROM devices WHERE d<{device_count}),
+                     samples(r) AS (SELECT 1 UNION ALL SELECT r+1 FROM samples WHERE r<{rows_per_device})
+                     INSERT INTO readings(device,name,source,session,at,until,kind,level,charging)
+                     SELECT 'device:'||d,'Test','ble',d,r*30,r*30+29,'percent',100-r%51,0
+                     FROM devices CROSS JOIN samples"
+                )).unwrap();
+            }
+            for run in 1..=5 {
+                let reader = History::open_reader(&path).unwrap();
+                let db = history.lock().unwrap();
+                let started = Instant::now();
+                reader.begin_read().unwrap();
+                let mut series = db.active_card_series(&devices);
+                drop(db);
+                let locked = started.elapsed().as_secs_f64() * 1000.0;
+                let started = Instant::now();
+                let last = reader.latest_devices().unwrap();
+                reader.read_card_series(&mut series, 0).unwrap();
+                let query = started.elapsed().as_secs_f64() * 1000.0;
+                assert_eq!(last.len(), device_count);
+                assert_eq!(
+                    series.values().map(|card| card.points.len()).sum::<usize>(),
+                    device_count * rows_per_device as usize
+                );
+                println!(
+                    "devices={device_count} rows={rows_per_device} run={run} lock_ms={locked:.3} query_ms={query:.3}"
+                );
+            }
+        }
+        drop(history);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn recent_battery_time_needs_two_continuous_drops() {
+        let point = |at, until, level| Point {
+            device: "headset".into(),
+            name: "Audífonos".into(),
+            source: "usb".into(),
+            session: 1,
+            at,
+            until,
+            kind: "percent".into(),
+            level,
+            charging: false,
+        };
+        let mut points = vec![
+            point(100, 380, 84),
+            point(400, 680, 82),
+            point(700, 700, 80),
+        ];
+        let estimate = recent_battery_time(&points).unwrap();
+        assert_eq!((estimate.low_minutes, estimate.high_minutes), (175, 175));
+        assert_eq!(estimate.target, "10 %");
+        assert!(recent_battery_time(&points[1..]).is_none());
+        points[0].until = 200;
+        assert!(recent_battery_time(&points).is_none());
+    }
+
+    #[test]
+    fn card_series_keeps_each_devices_full_readings_and_invalidates_after_clear() {
+        let path =
+            std::env::temp_dir().join(format!("volt-card-series-{}.sqlite3", std::process::id()));
+        let mut db = History::open(&path).unwrap();
+        let mut headset = Device {
+            id: "headset'1".into(),
+            name: "Audífonos".into(),
+            category: "headset".into(),
+            connection: "wireless".into(),
+            source: "ble".into(),
+            level: Level::Percent(80),
+            charging: false,
+            at: 100,
+        };
+        let mut pad = Device {
+            id: "pad".into(),
+            level: Level::Tier(2),
+            ..headset.clone()
+        };
+        for step in 0..120 {
+            headset.at = 100 + step * 30;
+            headset.level = Level::Percent(95 - (step / 4) as u8);
+            pad.at = headset.at;
+            db.record(&[headset.clone(), pad.clone()], headset.at, 90)
+                .unwrap();
+        }
+        let devices = [headset.clone(), pad.clone()];
+        let reader = History::open_reader(&path).unwrap();
+        reader.begin_read().unwrap();
+        let mut cards = db.active_card_series(&devices);
+        db.clear(Some(&headset.id)).unwrap();
+        reader.read_card_series(&mut cards, 100).unwrap();
+        let readings = &cards[&headset.id];
+        assert_eq!(readings.points.len(), 30);
+        assert_eq!(readings.points.last().unwrap().level, 66);
+        assert!(readings.battery_time(&headset).is_some());
+        assert_eq!(cards[&pad.id].points.len(), 1);
+        assert_eq!(cards[&pad.id].points[0].kind, "tier");
+        drop(reader);
+        let reader = History::open_reader(&path).unwrap();
+        reader.begin_read().unwrap();
+        let mut cards = db.active_card_series(&devices);
+        reader.read_card_series(&mut cards, 100).unwrap();
+        assert!(cards[&headset.id].battery_time(&headset).is_none());
+        assert_eq!(cards[&pad.id].points.len(), 1);
+        drop(reader);
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn battery_history_accepts_external_strings_with_nul_bytes() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let device = Device {
+            id: "hid:abc\0def".into(),
+            name: "O'Brien\0 Gamepad".into(),
+            category: "controller".into(),
+            source: "windows_hid".into(),
+            connection: "wireless".into(),
+            level: Level::Percent(50),
+            charging: false,
+            at: 100,
+        };
+        db.record(std::slice::from_ref(&device), 100, 90).unwrap();
+        let view = db.view(Some(&device.id), 0).unwrap();
+        assert_eq!(view.points.len(), 1);
+        assert_eq!(view.points[0].name, "O'Brien� Gamepad");
+    }
+    fn tier(session: i64, level: u8, offset: u64, until: u64) -> Point {
+        Point {
+            device: "xinput:0".into(),
+            name: "Xbox".into(),
+            source: "xinput".into(),
+            session,
+            at: session as u64 * 10000 + offset,
+            until: session as u64 * 10000 + until,
+            kind: "tier".into(),
+            level,
+            charging: false,
+        }
+    }
+    #[test]
+    fn tier_math_requires_three_complete_cycles_and_reports_holdout() {
+        let mut rows = Vec::new();
+        for i in 1..=5 {
+            rows.extend([
+                tier(i, 3, 0, 350),
+                tier(i, 2, 360, 1000),
+                tier(i, 1, 1010, 1300),
+                tier(i, 0, 1310, 1420),
+            ]);
+            let mut trial = rows.clone();
+            trial.extend([tier(6, 3, 0, 350), tier(6, 2, 360, 425)]);
+            if i < 3 {
+                assert!(predict(&trial).is_none());
+            } else {
+                let estimate = predict(&trial).unwrap();
+                assert_eq!(estimate.cycles, i as usize);
+                assert_eq!(estimate.evaluated, i as usize - 3);
+                assert_eq!(estimate.target, "Crítica");
+                assert!((14..=15).contains(&estimate.low_minutes));
+            }
+        }
+    }
+    #[test]
+    fn percentages_require_comparable_discharges_and_an_active_sample() {
+        let cycle = |id: i64, last: u8| {
+            (last..=100)
+                .rev()
+                .step_by(10)
+                .enumerate()
+                .map(move |(i, level)| {
+                    let at = id as u64 * 10000 + i as u64 * 300;
+                    Point {
+                        device: "mouse".into(),
+                        name: "Mouse".into(),
+                        source: "ble".into(),
+                        session: id,
+                        at,
+                        until: at + 295,
+                        kind: "percent".into(),
+                        level,
+                        charging: false,
+                    }
+                })
+        };
+        let current = Point {
+            level: 45,
+            ..cycle(6, 0).next().unwrap()
+        };
+        let mut rows: Vec<_> = cycle(1, 10)
+            .chain(cycle(2, 10))
+            .chain(cycle(3, 50))
+            .collect();
+        rows.push(current.clone());
+        assert!(predict(&rows).is_none());
+        rows.pop();
+        rows.extend(cycle(4, 10));
+        rows.push(current);
+        let estimate = predict(&rows).unwrap();
+        assert_eq!(estimate.target, "10 %");
+        assert_eq!(estimate.cycles, 3);
+        assert_eq!((estimate.low_minutes, estimate.high_minutes), (17, 18));
+        rows.last_mut().unwrap().charging = true;
+        assert!(predict(&rows).is_none());
+    }
+    #[test]
+    fn sqlite_coalesces_and_excludes_examples() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let mut d = Device {
+            id: "real".into(),
+            name: "L'équipe".into(),
+            source: "xinput".into(),
+            category: "controller".into(),
+            connection: "wireless".into(),
+            level: Level::Tier(2),
+            charging: false,
+            at: 100,
+        };
+        db.record(&[d.clone()], 100, 90).unwrap();
+        d.at = 105;
+        db.record(&[d.clone()], 105, 90).unwrap();
+        d.source = "demo".into();
+        db.record(&[d], 106, 90).unwrap();
+        let view = db.view(None, 0).unwrap();
+        assert_eq!(view.points.len(), 1);
+        assert_eq!(view.points[0].until, 105);
+        db.clear(Some("real")).unwrap();
+        assert!(db.view(None, 0).unwrap().points.is_empty());
+    }
+
+    #[test]
+    fn battery_replacement_splits_on_the_next_fresh_reading() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let mut device = Device {
+            id: "pad".into(),
+            name: "Mando".into(),
+            source: "xinput".into(),
+            category: "controller".into(),
+            connection: "wireless".into(),
+            level: Level::Tier(2),
+            charging: false,
+            at: 100,
+        };
+        db.record(std::slice::from_ref(&device), 100, 90).unwrap();
+        db.split_next(&device.id);
+        db.record(std::slice::from_ref(&device), 110, 90).unwrap();
+        assert_eq!(db.view(Some(&device.id), 0).unwrap().sessions, 1);
+        device.at = 130;
+        db.record(std::slice::from_ref(&device), 130, 90).unwrap();
+        let view = db.view(Some(&device.id), 0).unwrap();
+        assert_eq!(view.sessions, 2);
+        assert_eq!(view.points[0].until, 100);
+        assert_eq!(view.points[1].at, 130);
+    }
+
+    #[test]
+    fn known_devices_survive_without_battery_readings() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let mut device = KnownDevice {
+            id: "usb:headset".into(),
+            name: "L'équipe".into(),
+            category: "headset".into(),
+        };
+        db.remember_device(&device).unwrap();
+        device.name = "G733 Gaming Headset".into();
+        db.remember_device(&device).unwrap();
+        db.clear(None).unwrap();
+        assert!(db.latest_devices().unwrap().is_empty());
+        assert_eq!(db.known_devices().unwrap(), vec![device]);
+    }
+
+    #[test]
+    fn settings_fallback_survives_clearing_history() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let mut settings = Settings::default();
+        settings.profiles[0].name = "Volt d'essai".into();
+        db.save_preferences(&settings).unwrap();
+        db.clear(None).unwrap();
+        let restored = db.load_preferences().unwrap().unwrap();
+        assert_eq!(restored.profiles[0].name, settings.profiles[0].name);
+    }
+}

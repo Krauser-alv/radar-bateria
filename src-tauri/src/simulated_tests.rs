@@ -1,0 +1,217 @@
+use super::*;
+use domain::Level;
+use std::path::Path;
+
+const START: u64 = 10_000;
+const HEADSET: &str = "test:headset";
+const MOUSE: &str = "test:mouse";
+
+fn model() -> Model {
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1920,
+        h: 1080,
+    };
+    let settings = Settings {
+        tracked: Some([HEADSET.to_owned(), MOUSE.to_owned()].into()),
+        notify_charged: true,
+        notify_charging: true,
+        ..Settings::default()
+    };
+    Model {
+        dir: PathBuf::new(),
+        settings,
+        revision: 0,
+        screens: vec![Screen {
+            id: "test-screen".into(),
+            name: "Pantalla de prueba".into(),
+            work: bounds,
+            bounds,
+            scale: 1.0,
+            primary: true,
+        }],
+        pads: Vec::new(),
+        other: Vec::new(),
+        known_devices: BTreeMap::new(),
+        low: BTreeSet::new(),
+        edit: None,
+        drag: None,
+        demo: 0,
+        search_requested: 0,
+        search_completed: 0,
+        discovery_requested: false,
+        inventory: Vec::new(),
+        layers: BTreeMap::new(),
+        history: Some(History::open(Path::new(":memory:")).unwrap()),
+        db_preferences: false,
+        message: None,
+        notices: Vec::new(),
+        low_battery_alert: None,
+        fullscreen: false,
+        last_charge: BTreeMap::new(),
+        stale_seen: BTreeSet::new(),
+        stale_due: None,
+    }
+}
+
+fn reading(id: &str, level: Level, at: u64) -> Device {
+    Device {
+        id: id.into(),
+        name: id.into(),
+        category: if id == HEADSET { "headset" } else { "mouse" }.into(),
+        source: "ble".into(),
+        connection: "test".into(),
+        level,
+        charging: false,
+        at,
+    }
+}
+
+fn apply(model: &mut Model, readings: Vec<Device>, at: u64) -> BTreeSet<String> {
+    model.other = readings;
+    model.apply_readings(at);
+    assert!(model.message.is_none(), "{:?}", model.message);
+    build_layers_at(model, at)
+        .into_values()
+        .flat_map(|layer| layer.widgets)
+        .flat_map(|widget| widget.rows)
+        .map(|row| row.id)
+        .collect()
+}
+
+fn ids(devices: &[&str]) -> BTreeSet<String> {
+    devices.iter().map(|id| id.to_string()).collect()
+}
+
+#[test]
+fn reconnect_restores_hud_and_preserves_the_previous_reading() {
+    let mut m = model();
+    assert!(apply(&mut m, vec![], START).is_empty());
+    assert!(m.known_devices.is_empty());
+
+    assert_eq!(
+        apply(
+            &mut m,
+            vec![reading(HEADSET, Level::Percent(82), START)],
+            START
+        ),
+        ids(&[HEADSET])
+    );
+    assert!(apply(&mut m, vec![], START + 15).is_empty());
+    assert!(m.known_devices.contains_key(HEADSET));
+    let history = m.history.as_ref().unwrap();
+    assert_eq!(history.latest_devices().unwrap()[0].2, START);
+    assert_eq!(history.view(Some(HEADSET), 0).unwrap().points[0].level, 82);
+    assert!(m.notices.is_empty());
+
+    let resumed = START + 90;
+    assert_eq!(
+        apply(
+            &mut m,
+            vec![reading(HEADSET, Level::Percent(78), resumed)],
+            resumed
+        ),
+        ids(&[HEADSET])
+    );
+    let history = m.history.as_ref().unwrap().view(Some(HEADSET), 0).unwrap();
+    assert_eq!(history.sessions, 2);
+    assert_eq!(
+        history
+            .points
+            .iter()
+            .map(|point| point.level)
+            .collect::<Vec<_>>(),
+        [82, 78]
+    );
+    assert!(m.notices.is_empty());
+}
+
+#[test]
+fn sleeping_or_disconnected_devices_do_not_append_stale_data_or_false_alerts() {
+    let mut m = model();
+    let mut charging = reading(HEADSET, Level::Percent(18), START);
+    charging.charging = true;
+    apply(&mut m, vec![charging.clone()], START);
+    let notices = m.notices.clone();
+    let low_alert_id = m.low_battery_alert.as_ref().map(|(_, alert)| alert.id);
+
+    let edge = START + m.settings.poll_devices_secs + 45;
+    assert_eq!(apply(&mut m, vec![charging.clone()], edge), ids(&[HEADSET]));
+    assert!(apply(&mut m, vec![], edge + 1).is_empty());
+    assert!(apply(&mut m, vec![charging], edge + 2).is_empty());
+    assert!(apply(
+        &mut m,
+        vec![reading(HEADSET, Level::Unknown, edge + 3)],
+        edge + 3
+    )
+    .is_empty());
+    assert_eq!(m.notices, notices);
+    assert_eq!(
+        m.low_battery_alert.as_ref().map(|(_, alert)| alert.id),
+        low_alert_id
+    );
+    let db = m.history.as_ref().unwrap();
+    let history = db.view(Some(HEADSET), 0).unwrap();
+    assert_eq!(history.points.len(), 1);
+    assert_eq!(
+        (history.points[0].level, history.points[0].until),
+        (18, START)
+    );
+
+    let fresh = edge + 5;
+    assert_eq!(
+        apply(
+            &mut m,
+            vec![reading(HEADSET, Level::Percent(100), fresh)],
+            fresh
+        ),
+        ids(&[HEADSET])
+    );
+    assert_eq!(m.notices, notices);
+    assert_eq!(
+        m.history.as_ref().unwrap().latest_devices().unwrap()[0].2,
+        fresh
+    );
+}
+
+#[test]
+fn sixty_independent_device_cycles_keep_catalog_and_history_consistent() {
+    let mut m = model();
+    for index in 0..60 {
+        let at = START + index * 10;
+        assert_eq!(
+            apply(&mut m, vec![reading(HEADSET, Level::Percent(80), at)], at),
+            ids(&[HEADSET])
+        );
+        assert_eq!(
+            apply(
+                &mut m,
+                vec![
+                    reading(HEADSET, Level::Percent(80), at),
+                    reading(MOUSE, Level::Percent(90), at + 1)
+                ],
+                at + 1
+            ),
+            ids(&[HEADSET, MOUSE])
+        );
+        assert_eq!(
+            apply(
+                &mut m,
+                vec![reading(MOUSE, Level::Percent(90), at + 2)],
+                at + 2
+            ),
+            ids(&[MOUSE])
+        );
+        assert!(apply(&mut m, vec![], at + 3).is_empty());
+        assert!(m.last_charge.is_empty());
+        assert!(m.low.is_empty());
+    }
+    assert!(m.notices.is_empty());
+    assert!(m.low_battery_alert.is_none());
+    assert_eq!(m.known_devices.len(), 2);
+    let db = m.history.as_ref().unwrap();
+    assert_eq!(db.known_devices().unwrap().len(), 2);
+    assert_eq!(db.view(Some(HEADSET), 0).unwrap().points.len(), 60);
+    assert_eq!(db.view(Some(MOUSE), 0).unwrap().points.len(), 60);
+}

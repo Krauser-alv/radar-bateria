@@ -1,0 +1,857 @@
+use crate::{domain::Level, geometry::Rect, native::wide, Layer, Row, Widget};
+use std::{
+    collections::BTreeMap,
+    io,
+    mem::size_of,
+    ptr::{null, null_mut},
+};
+use tauri::AppHandle;
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+    Graphics::Gdi::*,
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        WindowsAndMessaging::*,
+    },
+};
+
+const CLASS: &str = "Volt.BatteryIndicator";
+
+#[derive(Default)]
+pub struct Hud {
+    windows: BTreeMap<String, Surface>,
+    registered: bool,
+}
+
+impl Hud {
+    pub fn sync(&mut self, app: &AppHandle, layers: &BTreeMap<String, Layer>) -> io::Result<()> {
+        let wants: BTreeMap<_, _> = layers
+            .values()
+            .flat_map(|layer| {
+                layer
+                    .widgets
+                    .iter()
+                    .map(move |widget| (widget.key.as_str(), (layer, widget)))
+            })
+            .collect();
+        self.windows
+            .retain(|key, _| wants.contains_key(key.as_str()));
+        if wants.is_empty() {
+            return Ok(());
+        }
+        if !self.registered {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(window_proc),
+                hInstance: unsafe { GetModuleHandleW(null()) },
+                lpszClassName: null(),
+                ..Default::default()
+            };
+            let name = wide(CLASS);
+            let class = WNDCLASSW {
+                lpszClassName: name.as_ptr(),
+                ..class
+            };
+            if unsafe { RegisterClassW(&class) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            self.registered = true;
+        }
+        for (key, (layer, widget)) in wants {
+            if !self.windows.contains_key(key) {
+                self.windows
+                    .insert(key.to_owned(), Surface::new(app.clone(), key)?);
+            }
+            self.windows.get_mut(key).unwrap().update(layer, widget)?;
+        }
+        Ok(())
+    }
+
+    pub fn clear(&mut self) {
+        self.windows.clear();
+    }
+}
+
+struct Input {
+    app: AppHandle,
+    key: String,
+    editing: bool,
+}
+
+unsafe extern "system" fn window_proc(window: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let input = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Input;
+    if !input.is_null() {
+        match msg {
+            WM_NCDESTROY => {
+                SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+                drop(Box::from_raw(input));
+            }
+            WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+            WM_NCHITTEST if !(*input).editing => return HTTRANSPARENT as LRESULT,
+            WM_SETCURSOR if (*input).editing => {
+                SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
+                return 1;
+            }
+            WM_LBUTTONDOWN if (*input).editing => {
+                let mut pos = POINT {
+                    x: (l as i16).into(),
+                    y: ((l >> 16) as i16).into(),
+                };
+                if ClientToScreen(window, &mut pos) != 0 {
+                    crate::start_drag(&(*input).app, &(*input).key, pos.x, pos.y);
+                }
+                return 0;
+            }
+            _ => {}
+        }
+    }
+    DefWindowProcW(window, msg, w, l)
+}
+
+struct Surface {
+    handle: isize,
+    shown: Option<(Rect, Paint)>,
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe { DestroyWindow(self.handle as HWND) };
+    }
+}
+
+impl Surface {
+    fn new(app: AppHandle, key: &str) -> io::Result<Self> {
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST,
+                wide(CLASS).as_ptr(),
+                wide(&format!("{} · Indicador", crate::APP_NAME)).as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                null_mut(),
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            )
+        };
+        if window.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let input = Box::new(Input {
+            app,
+            key: key.to_owned(),
+            editing: false,
+        });
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, Box::into_raw(input) as isize) };
+        Ok(Self {
+            handle: window as isize,
+            shown: None,
+        })
+    }
+
+    fn update(&mut self, layer: &Layer, widget: &Widget) -> io::Result<()> {
+        let rect = widget.geometry;
+        let paint = Paint::new(layer, widget);
+        let window = self.handle as HWND;
+        let same_content = self
+            .shown
+            .as_ref()
+            .is_some_and(|(old, p)| old.w == rect.w && old.h == rect.h && *p == paint);
+        if same_content && self.shown.as_ref().is_some_and(|(old, _)| *old == rect) {
+            return Ok(());
+        }
+        unsafe {
+            if same_content {
+                if SetWindowPos(
+                    window,
+                    null_mut(),
+                    rect.x,
+                    rect.y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            } else {
+                let mut canvas = Canvas::new(rect.w as i32, rect.h as i32)?;
+                paint_surface(&mut canvas, &paint)?;
+                let size = SIZE {
+                    cx: rect.w as i32,
+                    cy: rect.h as i32,
+                };
+                let pos = POINT {
+                    x: rect.x,
+                    y: rect.y,
+                };
+                let src = POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                if UpdateLayeredWindow(
+                    window,
+                    null_mut(),
+                    &pos,
+                    &size,
+                    canvas.dc,
+                    &src,
+                    0,
+                    &blend,
+                    ULW_ALPHA,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                let user = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Input;
+                (*user).editing = paint.editing;
+                let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+                let style = if paint.editing {
+                    style & !WS_EX_TRANSPARENT
+                } else {
+                    style | WS_EX_TRANSPARENT
+                };
+                SetWindowLongPtrW(window, GWL_EXSTYLE, style as isize);
+                if self
+                    .shown
+                    .as_ref()
+                    .is_none_or(|(_, old)| old.rows != paint.rows)
+                {
+                    let title = paint
+                        .rows
+                        .iter()
+                        .map(|row| {
+                            format!(
+                                "{}: {}{}",
+                                row.name,
+                                level_text(&row.level),
+                                if row.charging { " (cargando)" } else { "" }
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    SetWindowTextW(
+                        window,
+                        wide(&format!("{} · Indicador · {title}", crate::APP_NAME)).as_ptr(),
+                    );
+                }
+                if self.shown.is_none() {
+                    ShowWindow(window, SW_SHOWNOACTIVATE);
+                }
+            }
+        }
+        self.shown = Some((rect, paint));
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Palette {
+    background: u32,
+    text: u32,
+    accent: u32,
+    good: u32,
+    low: u32,
+    critical: u32,
+}
+
+fn palette() -> Palette {
+    let mut high = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    let high_contrast = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            high.cbSize,
+            (&mut high as *mut HIGHCONTRASTW).cast(),
+            0,
+        )
+    } != 0
+        && high.dwFlags & HCF_HIGHCONTRASTON != 0;
+    if high_contrast {
+        let background = colorref(unsafe { GetSysColor(COLOR_WINDOW) });
+        let text = colorref(unsafe { GetSysColor(COLOR_WINDOWTEXT) });
+        return Palette {
+            background,
+            text,
+            accent: text,
+            good: text,
+            low: text,
+            critical: text,
+        };
+    }
+    Palette {
+        background: 0x101721,
+        text: 0xffffff,
+        accent: 0x76caff,
+        good: 0x89efcc,
+        low: 0xffd687,
+        critical: 0xff9b91,
+    }
+}
+fn colorref(rgb: u32) -> u32 {
+    (rgb & 0xff) << 16 | rgb & 0xff00 | (rgb >> 16) & 0xff
+}
+
+#[derive(Clone, PartialEq)]
+struct Paint {
+    rows: Vec<Row>,
+    extra: usize,
+    cols: usize,
+    opacity: u8,
+    palette: Palette,
+    zoom: f64,
+    editing: bool,
+    style: u8,
+}
+
+impl Paint {
+    fn new(layer: &Layer, widget: &Widget) -> Self {
+        Self {
+            rows: widget.rows.clone(),
+            extra: widget.extra,
+            cols: widget.layout.cols,
+            opacity: widget.opacity,
+            palette: palette(),
+            zoom: layer.scale * f64::from(layer.size) / 100.0,
+            editing: layer.editing,
+            style: layer.style,
+        }
+    }
+
+    fn px(&self, logical: f64) -> i32 {
+        (logical * self.zoom).round().max(1.0) as i32
+    }
+}
+
+struct Canvas {
+    dc: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    pixels: *mut u32,
+    width: i32,
+    height: i32,
+}
+
+impl Canvas {
+    fn new(width: i32, height: i32) -> io::Result<Self> {
+        let dc = unsafe { CreateCompatibleDC(null_mut()) };
+        if dc.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = null_mut();
+        let bitmap =
+            unsafe { CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
+        if bitmap.is_null() {
+            let error = io::Error::last_os_error();
+            unsafe { DeleteDC(dc) };
+            return Err(error);
+        }
+        let previous = unsafe { SelectObject(dc, bitmap) };
+        let mut canvas = Self {
+            dc,
+            bitmap,
+            previous,
+            pixels: bits.cast(),
+            width,
+            height,
+        };
+        canvas.pixels().fill(0);
+        unsafe {
+            SetBkMode(dc, TRANSPARENT as i32);
+        }
+        Ok(canvas)
+    }
+
+    fn pixels(&mut self) -> &mut [u32] {
+        // GDI batches CPU-side DIB operations until flushed.
+        unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.pixels, self.width as usize * self.height as usize)
+        }
+    }
+
+    fn fill(&mut self, shape: Shape, border: i32) {
+        let stride = self.width as usize;
+        let pixels = self.pixels();
+        for y in shape.bounds.top..shape.bounds.bottom {
+            for x in shape.bounds.left..shape.bounds.right {
+                if shape.contains(x, y) {
+                    let inner = Shape {
+                        bounds: inset(shape.bounds, border),
+                        radius: (shape.radius - border).max(0),
+                        ..shape
+                    };
+                    pixels[y as usize * stride + x as usize] = if inner.contains(x, y) {
+                        shape.background
+                    } else {
+                        shape.edge
+                    };
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, shapes: &[Shape], alpha: u32) {
+        let stride = self.width as usize;
+        let pixels = self.pixels();
+        for shape in shapes {
+            for y in shape.bounds.top..shape.bounds.bottom {
+                for x in shape.bounds.left..shape.bounds.right {
+                    let p = &mut pixels[y as usize * stride + x as usize];
+                    *p = if shape.contains(x, y) {
+                        premultiply(*p, alpha)
+                    } else {
+                        0
+                    };
+                }
+            }
+        }
+    }
+
+    fn text(&self, font: &Font, value: &str, mut bounds: RECT, color: u32, flags: u32) {
+        if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+            return;
+        }
+        let value: Vec<_> = value.encode_utf16().collect();
+        unsafe {
+            let old = SelectObject(self.dc, font.0);
+            SetTextColor(self.dc, colorref(color));
+            DrawTextW(
+                self.dc,
+                value.as_ptr(),
+                value.len() as i32,
+                &mut bounds,
+                flags | DT_NOPREFIX | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            SelectObject(self.dc, old);
+        }
+    }
+
+    fn text_width(&self, font: &Font, value: &str) -> i32 {
+        let value: Vec<_> = value.encode_utf16().collect();
+        let mut size = SIZE::default();
+        unsafe {
+            let old = SelectObject(self.dc, font.0);
+            GetTextExtentPoint32W(self.dc, value.as_ptr(), value.len() as i32, &mut size);
+            SelectObject(self.dc, old);
+        }
+        size.cx
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.previous);
+            DeleteObject(self.bitmap);
+            DeleteDC(self.dc);
+        }
+    }
+}
+
+struct Font(HFONT);
+impl Font {
+    fn new(face: &str, pixels: i32, weight: u32) -> io::Result<Self> {
+        let font = unsafe {
+            CreateFontW(
+                -pixels,
+                0,
+                0,
+                0,
+                weight as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                0,
+                0,
+                ANTIALIASED_QUALITY as u32,
+                0,
+                wide(face).as_ptr(),
+            )
+        };
+        if font.is_null() {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Self(font))
+        }
+    }
+}
+impl Drop for Font {
+    fn drop(&mut self) {
+        unsafe { DeleteObject(self.0) };
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shape {
+    bounds: RECT,
+    radius: i32,
+    background: u32,
+    edge: u32,
+}
+impl Shape {
+    fn contains(self, x: i32, y: i32) -> bool {
+        let b = self.bounds;
+        if x < b.left || x >= b.right || y < b.top || y >= b.bottom {
+            return false;
+        }
+        let r = self
+            .radius
+            .min((b.right - b.left) / 2)
+            .min((b.bottom - b.top) / 2);
+        if r <= 1 {
+            return true;
+        }
+        let dx = (b.left + r - 1 - x).max(x - (b.right - r)).max(0);
+        let dy = (b.top + r - 1 - y).max(y - (b.bottom - r)).max(0);
+        dx * dx + dy * dy <= (r - 1) * (r - 1)
+    }
+}
+
+fn inset(b: RECT, gap: i32) -> RECT {
+    RECT {
+        left: b.left + gap,
+        top: b.top + gap,
+        right: b.right - gap,
+        bottom: b.bottom - gap,
+    }
+}
+fn mix(a: u32, b: u32, amount: u32) -> u32 {
+    [0, 8, 16]
+        .into_iter()
+        .map(|shift| {
+            ((((a >> shift) & 255) * (255 - amount) + ((b >> shift) & 255) * amount + 127) / 255)
+                << shift
+        })
+        .sum()
+}
+fn premultiply(rgb: u32, alpha: u32) -> u32 {
+    (alpha << 24) | mix(0, rgb, alpha)
+}
+
+fn level_text(level: &Level) -> String {
+    match level {
+        Level::Tier(n) => ["Crítica", "Baja", "Media", "Completa"]
+            .get(*n as usize)
+            .unwrap_or(&"Sin lectura")
+            .to_string(),
+        Level::Percent(n) => format!("{n} %"),
+        Level::Wired => "Por cable".into(),
+        Level::Unknown => "Sin lectura".into(),
+    }
+}
+
+fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
+    let colors = paint.palette;
+
+    let name = Font::new("Segoe UI", paint.px(16.0), FW_SEMIBOLD)?;
+    let strong = Font::new("Segoe UI", paint.px(16.0), FW_BOLD)?;
+    let width = canvas.width;
+    let height = canvas.height;
+    let mut shapes = Vec::new();
+    let cells = paint.rows.len() + usize::from(paint.extra > 0);
+    let line_count = cells.max(1).div_ceil(paint.cols) as i32;
+    for index in 0..cells {
+        let col = (index % paint.cols) as i32;
+        let line = (index / paint.cols) as i32;
+        let cols = paint.cols as i32;
+        let reserve = height;
+        let scale = paint.px(1.0);
+        let cell = RECT {
+            left: width * col / cols,
+            right: width * (col + 1) / cols,
+            top: reserve * line / line_count,
+            bottom: reserve * (line + 1) / line_count,
+        };
+        let gap = scale
+            .min(((cell.right - cell.left).min(cell.bottom - cell.top) - 1) / 2)
+            .max(0);
+        let b = inset(cell, gap);
+        let row = paint.rows.get(index);
+        let color = match row {
+            Some(r) if r.level.score() <= 20 => colors.critical,
+            Some(r) if r.level.score() <= 40 => colors.low,
+            _ => colors.good,
+        };
+        let shape = Shape {
+            bounds: b,
+            radius: paint.px(11.0),
+            background: colors.background,
+            edge: if paint.editing {
+                colors.accent
+            } else {
+                colors.background
+            },
+        };
+        canvas.fill(shape, if paint.editing { paint.px(2.0) } else { 0 });
+        shapes.push(shape);
+        let text = inset(b, paint.px(10.0));
+        let Some(row) = row else {
+            canvas.text(
+                &strong,
+                &format!("+{}", paint.extra),
+                text,
+                colors.text,
+                DT_CENTER,
+            );
+            continue;
+        };
+        let icon_size = paint.px(21.0).min((b.bottom - b.top - 4).max(0));
+        let caption = if row.charging {
+            "⚡"
+        } else if row.low {
+            "!"
+        } else {
+            ""
+        };
+        let label = if paint.style == 2 {
+            if row.charging { "⚡" } else { "●" }.into()
+        } else {
+            match row.level {
+                Level::Percent(level) => format!("{caption}{level}%"),
+                Level::Tier(tier) => {
+                    format!("{caption}≈{}%", [5, 35, 65, 100][usize::from(tier.min(3))])
+                }
+                _ => "↕".into(),
+            }
+        };
+        let gap = paint.px(7.0);
+        let status = canvas.text_width(&strong, &label);
+        let content = icon_size + gap + status;
+        let left = if paint.style == 1 {
+            text.left
+        } else {
+            ((text.left + text.right - content) / 2).max(text.left)
+        };
+        let right = if paint.style == 1 {
+            text.right
+        } else {
+            (left + content).min(text.right)
+        };
+        icon(
+            canvas,
+            &row.icon,
+            colors.text,
+            left,
+            (b.top + b.bottom - icon_size) / 2,
+            icon_size,
+        );
+        canvas.text(
+            &strong,
+            &label,
+            RECT {
+                left: (right - status).max(left + icon_size),
+                right,
+                ..text
+            },
+            color,
+            DT_RIGHT,
+        );
+        if paint.style == 1 {
+            canvas.text(
+                &name,
+                &row.name,
+                RECT {
+                    left: left + icon_size + gap,
+                    right: right - status - gap,
+                    ..text
+                },
+                colors.text,
+                DT_LEFT,
+            );
+        }
+    }
+    canvas.finish(&shapes, (u32::from(paint.opacity) * 255 + 50) / 100);
+    Ok(())
+}
+
+fn paint_surface(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
+    let width = canvas.width as usize;
+    let height = canvas.height as usize;
+    if width * height > 500_000 {
+        return render(canvas, paint);
+    }
+    let mut large = Canvas::new(canvas.width * 2, canvas.height * 2)?;
+    render(
+        &mut large,
+        &Paint {
+            zoom: paint.zoom * 2.0,
+            ..paint.clone()
+        },
+    )?;
+    let pixels = large.pixels();
+    for (y, row) in canvas.pixels().chunks_exact_mut(width).enumerate() {
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let i = y * width * 4 + x * 2;
+            let colors = [
+                pixels[i],
+                pixels[i + 1],
+                pixels[i + width * 2],
+                pixels[i + width * 2 + 1],
+            ];
+            *pixel = [0, 8, 16, 24]
+                .into_iter()
+                .map(|shift| {
+                    let total: u32 = colors.iter().map(|c| (c >> shift) & 255).sum();
+                    ((total + 2) / 4) << shift
+                })
+                .sum();
+        }
+    }
+    Ok(())
+}
+
+// Fluent UI System Icons (MIT, Microsoft). Alpha masks use the same paths as the Vue preview.
+const MASKS: &[u8; 5 * 64 * 64] = include_bytes!("hud-icons.alpha");
+
+fn icon(canvas: &mut Canvas, kind: &str, color: u32, x: i32, y: i32, size: i32) {
+    let index = match kind {
+        "controller" => 0,
+        "headset" => 1,
+        "mouse" => 2,
+        "keyboard" => 3,
+        _ => 4,
+    };
+    if size <= 0 || x < 0 || y < 0 || x + size > canvas.width || y + size > canvas.height {
+        return;
+    }
+    let stride = canvas.width as usize;
+    let pixels = canvas.pixels();
+    for j in 0..size {
+        for i in 0..size {
+            let mask = index * 4096 + (j * 64 / size * 64 + i * 64 / size) as usize;
+            let dst = &mut pixels[(y + j) as usize * stride + (x + i) as usize];
+            *dst = mix(*dst, color, u32::from(MASKS[mask]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn premultiplies_colors_for_layered_windows() {
+        assert_eq!(premultiply(0xff8040, 127), 0x7f7f4020);
+        assert_eq!(premultiply(0xffffff, 0), 0);
+        assert_eq!(colorref(0x123456), 0x563412);
+    }
+
+    #[test]
+    fn detailed_label_keeps_room_for_the_xbox_name_and_percentage() {
+        let canvas = Canvas::new(564, 80).unwrap();
+        let name = Font::new("Segoe UI", 32, FW_SEMIBOLD).unwrap();
+        let value = Font::new("Segoe UI", 32, FW_BOLD).unwrap();
+        let available = canvas.width - 4 - 40 - 42 - 28;
+        assert!(
+            canvas.text_width(&name, "Xbox Wireless Controller") + canvas.text_width(&value, "74%")
+                <= available
+        );
+    }
+
+    #[test]
+    fn rounded_cards_leave_transparent_corners() {
+        let shape = Shape {
+            bounds: RECT {
+                left: 2,
+                top: 2,
+                right: 20,
+                bottom: 12,
+            },
+            radius: 5,
+            background: 0,
+            edge: 0,
+        };
+        assert!(!shape.contains(2, 2));
+        assert!(shape.contains(10, 2));
+        assert!(shape.contains(4, 6));
+        assert!(!shape.contains(20, 6));
+    }
+
+    #[test]
+    fn detailed_pills_render_with_transparency() {
+        for width in [280, 350] {
+            let mut canvas = Canvas::new(width, 80).unwrap();
+            let paint = Paint {
+                rows: vec![
+                    Row {
+                        id: "pad".into(),
+                        name: "Xbox".into(),
+                        icon: "controller".into(),
+                        level: Level::Tier(0),
+                        charging: false,
+                        low: true,
+                        demo: true,
+                    },
+                    Row {
+                        id: "headset".into(),
+                        name: "Audífonos".into(),
+                        icon: "headset".into(),
+                        level: Level::Percent(53),
+                        charging: true,
+                        low: false,
+                        demo: true,
+                    },
+                ],
+                extra: 0,
+                cols: 1,
+                opacity: 50,
+                palette: Palette {
+                    background: 0x271433,
+                    text: 0xeeeeee,
+                    accent: 0x80a040,
+                    good: 0xa0ff90,
+                    low: 0xeedd00,
+                    critical: 0xfa7a9f,
+                },
+                zoom: 1.0,
+                editing: false,
+                style: 1,
+            };
+            render(&mut canvas, &paint).unwrap();
+            let pixels = canvas.pixels();
+            assert_eq!(pixels[0], 0);
+            assert_eq!(pixels[40 * width as usize], 0);
+            assert!(pixels.contains(&premultiply(paint.palette.background, 128)));
+            assert!(pixels
+                .iter()
+                .filter(|p| p.count_ones() > 0)
+                .all(|p| p >> 24 == 128));
+            for row in pixels.chunks_exact(40 * width as usize) {
+                assert!(
+                    row.iter()
+                        .copied()
+                        .filter(|p| *p != 0)
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len()
+                        > 2
+                );
+            }
+        }
+    }
+}
