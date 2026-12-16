@@ -1,14 +1,17 @@
 {
+  "productName": "Radar de Bateria",
   "bundle": {
     "targets": ["deb", "rpm", "appimage"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"],
     "shortDescription": "Panel de batería para dispositivos",
     "linux": {
       "deb": {
-        "depends": ["libsqlite3-0", "upower"]
+        "depends": ["libsqlite3-0", "upower"],
+        "desktopTemplate": "installer/radar.desktop"
       },
       "rpm": {
-        "depends": ["sqlite-libs", "upower"]
+        "depends": ["sqlite-libs", "upower"],
+        "desktopTemplate": "installer/radar.desktop"
       }
     }
   }

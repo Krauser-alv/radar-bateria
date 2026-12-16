@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Radar de Batería
+Comment=Panel de batería para dispositivos
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=Utility;

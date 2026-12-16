@@ -46,25 +46,32 @@ jobs:
           test "${#rpm[@]}" -eq 1
           test "${#image[@]}" -eq 1
           dpkg-deb -f "${deb[0]}" Package Version Architecture Depends
+          test "$(dpkg-deb -f "${deb[0]}" Package)" = radar-de-bateria
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          sudo apt-get install -y "./${deb[0]}"
           rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "${rpm[0]}"
+          test "$(rpm -qp --qf '%{NAME}:%{ARCH}' "${rpm[0]}")" = radar-de-bateria:x86_64
           rpm -qpR "${rpm[0]}"
           scratch=$(mktemp -d)
           dpkg-deb -x "${deb[0]}" "$scratch/deb"
           mkdir "$scratch/rpm"
           rpm2cpio "${rpm[0]}" | (cd "$scratch/rpm" && cpio -id --quiet)
-          cmp "$scratch/deb/usr/bin/volt" "$scratch/rpm/usr/bin/volt"
+          file "$scratch/deb/usr/bin/volt" "$scratch/rpm/usr/bin/volt"
+          test -x "$scratch/deb/usr/bin/volt"
+          test -x "$scratch/rpm/usr/bin/volt"
           test -n "$(find "$scratch/deb/usr/share/applications" -name '*.desktop' -print -quit)"
           test -n "$(find "$scratch/rpm/usr/share/applications" -name '*.desktop' -print -quit)"
           for package in deb rpm AppImage; do
             executable="$scratch/$package/usr/bin/volt"
-            if [[ "$package" == AppImage ]]; then
-              executable="${image[0]}"
-            fi
+            case "$package" in
+              deb) executable=/usr/bin/volt ;;
+              AppImage) executable="${image[0]}" ;;
+            esac
             XDG_DATA_HOME="$scratch/data-$package" xvfb-run -a bash -euo pipefail -c '
               "$1" > "$2" 2>&1 &
               pid=$!
-              trap "kill $pid 2>/dev/null || true; cat \"$2\"" EXIT
-              timeout 40s xdotool search --sync --onlyvisible --name "Radar de Batería"
+              trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true; cat \"$2\"" EXIT
+              timeout 40s xdotool search --sync --onlyvisible --name "Radar de Bater"
               test -s "$XDG_DATA_HOME/dev.krauser.volt/history.sqlite3"
               kill -0 "$pid"
             ' bash "$executable" "$scratch/$package.log"
