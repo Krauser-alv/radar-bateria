@@ -1,11 +1,16 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod device_catalog;
+#[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
 mod domain;
 mod geometry;
+#[cfg_attr(target_os = "linux", path = "linux/headsets.rs")]
 mod headsets;
 mod history;
+#[cfg(windows)]
 mod hud;
+#[cfg_attr(target_os = "linux", path = "linux/native.rs")]
 mod native;
 mod panel;
 #[cfg(test)]
@@ -113,6 +118,7 @@ struct Shared {
     other_updated: AtomicBool,
     scan: AtomicBool,
     opening_panel: AtomicBool,
+    #[cfg(windows)]
     hud: Mutex<hud::Hud>,
     capturing: AtomicBool,
     capture_cancel: AtomicBool,
@@ -411,6 +417,7 @@ fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
     layers
 }
 
+#[cfg(windows)]
 fn draw(app: &AppHandle) {
     let state = app.state::<Shared>();
     let layers = {
@@ -428,6 +435,7 @@ fn draw(app: &AppHandle) {
 fn changed(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        #[cfg(windows)]
         draw(&handle);
         let _ = handle.emit_to("main", "volt-change", ());
     });
@@ -560,6 +568,7 @@ struct Snapshot {
 #[derive(Serialize)]
 struct Diagnostic {
     version: &'static str,
+    platform: &'static str,
     data_path: String,
     overlay_windows: usize,
     sqlite: bool,
@@ -622,6 +631,7 @@ fn snapshot(state: State<Shared>) -> Snapshot {
             .map(|(_, alert)| alert.clone()),
         diagnostic: Diagnostic {
             version: env!("CARGO_PKG_VERSION"),
+            platform: std::env::consts::OS,
             data_path: m.dir.display().to_string(),
             overlay_windows: m.layers.len(),
             sqlite: m.history.is_some(),
@@ -987,8 +997,9 @@ fn history_action(
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     let open = format!("Abrir {APP_NAME}");
+    menu.append(&MenuItem::with_id(app, "panel", open, true, None::<&str>)?)?;
+    #[cfg(windows)]
     for (id, title) in [
-        ("panel", open.as_str()),
         ("toggle", "Mostrar u ocultar indicador"),
         ("edit", "Mover indicador"),
     ] {
@@ -1305,6 +1316,7 @@ fn main() {
                 other_updated: AtomicBool::new(false),
                 scan: AtomicBool::new(false),
                 opening_panel: AtomicBool::new(false),
+                #[cfg(windows)]
                 hud: Mutex::new(hud::Hud::default()),
                 capturing: AtomicBool::new(false),
                 capture_cancel: AtomicBool::new(false),
@@ -1346,6 +1358,7 @@ fn main() {
                 code: None, api, ..
             } => api.prevent_exit(),
             tauri::RunEvent::Exit => {
+                #[cfg(windows)]
                 handle.state::<Shared>().hud.lock().unwrap().clear();
                 handle.state::<native::Host>().close();
             }

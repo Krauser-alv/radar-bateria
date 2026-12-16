@@ -10,6 +10,7 @@ import {appName,clone,labels,levelText,samples,selected} from './model.js'
 const props=defineProps({settings:Object,profile:Object,snapshot:Object,selectableDevices:Array,
   ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function})
 const emit=defineEmits(['check-device','open-history','notice'])
+const linux=computed(()=>props.snapshot.diagnostic?.platform==='linux')
 const placementKey=defineModel('placementKey',{type:String,required:true})
 const shortcutDraft=defineModel('shortcutDraft',{type:String,required:true})
 const name=device=>props.prefs(device.id).alias || device.name
@@ -57,6 +58,7 @@ function setNumber(object,key,event,min,max){
         </SettingRow>
       </section>
 
+      <template v-if="!linux">
       <h2 class="group-label">Indicador flotante</h2>
       <section class="card settings-card indicator-section">
         <div class="section-heading settings-row">
@@ -127,6 +129,7 @@ function setNumber(object,key,event,min,max){
           </div>
         </details>
       </section>
+      </template>
 
     </div>
     <div class="settings-column">
@@ -156,9 +159,9 @@ function setNumber(object,key,event,min,max){
 
       <h2 class="group-label">Inicio</h2>
       <section class="card settings-card">
-        <SettingRow title="Abrir al iniciar sesión" hint="Abre la aplicación al iniciar Windows."><SwitchControl v-model="settings.startup" label="Abrir al iniciar sesión"/></SettingRow>
-        <SettingRow title="Iniciar minimizado" hint="Empieza en la bandeja, sin ventana." :disabled="!settings.startup"><SwitchControl v-model="settings.startup_minimized" label="Iniciar minimizado" :disabled="!settings.startup"/></SettingRow>
-        <SettingRow title="Seguir al cerrar la ventana" hint="Mantiene el indicador y las lecturas activos en segundo plano."><SwitchControl v-model="settings.tray_close" label="Seguir al cerrar la ventana"/></SettingRow>
+        <SettingRow v-if="!linux" title="Abrir al iniciar sesión" hint="Abre la aplicación al iniciar Windows."><SwitchControl v-model="settings.startup" label="Abrir al iniciar sesión"/></SettingRow>
+        <SettingRow v-if="!linux" title="Iniciar minimizado" hint="Empieza en la bandeja, sin ventana." :disabled="!settings.startup"><SwitchControl v-model="settings.startup_minimized" label="Iniciar minimizado" :disabled="!settings.startup"/></SettingRow>
+        <SettingRow title="Seguir al cerrar la ventana" :hint="linux?'Mantiene las lecturas activas en segundo plano.':'Mantiene el indicador y las lecturas activos en segundo plano.'"><SwitchControl v-model="settings.tray_close" label="Seguir al cerrar la ventana"/></SettingRow>
       </section>
 
       <h2 class="group-label">Vigilancia de dispositivos</h2>
@@ -169,6 +172,7 @@ function setNumber(object,key,event,min,max){
         <SettingRow title="Lecturas Bluetooth"><SwitchControl v-model="settings.bluetooth" label="Lecturas Bluetooth"/></SettingRow>
       </section>
 
+      <template v-if="!linux">
       <h2 class="group-label">Vigilancia de XInput</h2>
       <section class="card settings-card">
         <SettingRow title="Intervalo de XInput" hint="Frecuencia de lectura para mandos Xbox compatibles con XInput.">
@@ -179,6 +183,7 @@ function setNumber(object,key,event,min,max){
         </SettingRow>
       </section>
 
+      </template>
       <h2 class="group-label">Ayuda</h2>
       <section class="card settings-card">
         <SettingRow title="Buscar problemas" hint="Repite la detección y comprueba las lecturas de tus dispositivos.">

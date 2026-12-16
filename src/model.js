@@ -1,7 +1,7 @@
 export const appName = 'Radar de Batería'
 export const labels = ['Crítica', 'Baja', 'Media', 'Completa']
 export const kinds = { controller:'Mando', mouse:'Mouse', keyboard:'Teclado', headset:'Audífonos', other:'Otro' }
-export const sources = { xinput:'XInput', bluetooth_windows:'Bluetooth de Windows', ble:'BLE Battery Service', windows_hid:'Mando HID de Windows', logitech_g733:'Receptor USB Logitech', manual:'Lectura manual', calibrated_hid:'HID calibrado', demo:'Ejemplo' }
+export const sources = { xinput:'XInput', upower:'UPower', bluetooth_windows:'Bluetooth de Windows', ble:'BLE Battery Service', windows_hid:'Mando HID de Windows', logitech_g733:'Receptor USB Logitech', manual:'Lectura manual', calibrated_hid:'HID calibrado', demo:'Ejemplo' }
 export const themeModes = ['system','light','dark','custom','contrast']
 export const clone = value => JSON.parse(JSON.stringify(value))
 export const defaultTheme = {

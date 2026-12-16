@@ -316,7 +316,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
           <div v-if="!foundDevices.length" class="empty">
             <h2>{{searching?'Buscando dispositivos…':'No hay dispositivos nuevos'}}</h2>
             <p v-if="!searching">Conecta un dispositivo y pulsa «Volver a buscar».</p>
-            <button v-if="native && !searching" @click="action('bluetooth_settings')"><Bluetooth :size="14"/> Abrir Bluetooth de Windows</button>
+            <button v-if="native && snapshot.diagnostic?.platform !== 'linux' && !searching" @click="action('bluetooth_settings')"><Bluetooth :size="14"/> Abrir Bluetooth de Windows</button>
           </div>
         </section>
       </template>

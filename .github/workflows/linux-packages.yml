@@ -1,0 +1,82 @@
+name: Paquetes Linux x86-64
+
+on:
+  push:
+    branches: [linux/paquetes-x64]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsqlite3-dev upower rpm xdotool xvfb cpio
+      - name: Compilar y ejecutar pruebas
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          npm exec tauri -- build --ci --bundles deb,rpm,appimage -- --locked
+      - name: Verificar los tres paquetes
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bundle=src-tauri/target/release/bundle
+          deb=("$bundle"/deb/*.deb)
+          rpm=("$bundle"/rpm/*.rpm)
+          image=("$bundle"/appimage/*.AppImage)
+          test "${#deb[@]}" -eq 1
+          test "${#rpm[@]}" -eq 1
+          test "${#image[@]}" -eq 1
+          dpkg-deb -f "${deb[0]}" Package Version Architecture Depends
+          rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "${rpm[0]}"
+          rpm -qpR "${rpm[0]}"
+          scratch=$(mktemp -d)
+          dpkg-deb -x "${deb[0]}" "$scratch/deb"
+          mkdir "$scratch/rpm"
+          rpm2cpio "${rpm[0]}" | (cd "$scratch/rpm" && cpio -id --quiet)
+          cmp "$scratch/deb/usr/bin/volt" "$scratch/rpm/usr/bin/volt"
+          test -n "$(find "$scratch/deb/usr/share/applications" -name '*.desktop' -print -quit)"
+          test -n "$(find "$scratch/rpm/usr/share/applications" -name '*.desktop' -print -quit)"
+          for package in deb rpm AppImage; do
+            executable="$scratch/$package/usr/bin/volt"
+            if [[ "$package" == AppImage ]]; then
+              executable="${image[0]}"
+            fi
+            XDG_DATA_HOME="$scratch/data-$package" xvfb-run -a bash -euo pipefail -c '
+              "$1" > "$2" 2>&1 &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true; cat \"$2\"" EXIT
+              timeout 40s xdotool search --sync --onlyvisible --name "Radar de Batería"
+              test -s "$XDG_DATA_HOME/dev.krauser.volt/history.sqlite3"
+              kill -0 "$pid"
+            ' bash "$executable" "$scratch/$package.log"
+          done
+          mkdir paquetes
+          version=$(node -p 'require("./package.json").version')
+          cp "${deb[0]}" "paquetes/Radar-de-Bateria-$version-Linux-x86_64.deb"
+          cp "${rpm[0]}" "paquetes/Radar-de-Bateria-$version-Linux-x86_64.rpm"
+          cp "${image[0]}" "paquetes/Radar-de-Bateria-$version-Linux-x86_64.AppImage"
+          (cd paquetes && sha256sum Radar-* > SHA256SUMS-Linux.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Radar-Linux-x86_64
+          path: paquetes/
+          if-no-files-found: error

@@ -8,7 +8,8 @@ use std::{
     ptr,
 };
 
-#[link(name = "winsqlite3", kind = "raw-dylib")]
+#[cfg_attr(windows, link(name = "winsqlite3", kind = "raw-dylib"))]
+#[cfg_attr(target_os = "linux", link(name = "sqlite3"))]
 extern "C" {
     fn sqlite3_open(filename: *const c_char, out: *mut *mut c_void) -> c_int;
     fn sqlite3_open_v2(
