@@ -76,7 +76,12 @@ jobs:
           test -n "$(find "$scratch/rpm/usr/share/applications" -name '*.desktop' -print -quit)"
           for package in deb rpm squashfs-root; do
             for license in LICENSE LICENSE-BATTERY-HUB LICENCIAS-TERCEROS.md; do
-              test -n "$(find "$scratch/$package/usr/lib" -name "$license" -print -quit)"
+              installed=$(find "$scratch/$package/usr/lib" -name "$license" -print -quit)
+              source="$license"
+              if [[ "$license" == LICENCIAS-TERCEROS.md ]]; then
+                source="docs/$license"
+              fi
+              cmp "$source" "$installed"
             done
           done
           image_lib="$scratch/squashfs-root/usr/lib"
@@ -85,7 +90,9 @@ jobs:
           done
           linked=$(LD_LIBRARY_PATH="$image_lib" ldd "$scratch/squashfs-root/usr/bin/volt")
           printf '%s\n' "$linked"
-          ! grep -F 'not found' <<< "$linked"
+          if grep -F 'not found' <<< "$linked"; then
+            exit 1
+          fi
           for package in deb rpm AppImage; do
             executable="$scratch/$package/usr/bin/volt"
             case "$package" in
