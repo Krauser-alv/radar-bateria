@@ -33,6 +33,8 @@ fn model() -> Model {
         }],
         pads: Vec::new(),
         other: Vec::new(),
+        #[cfg(target_os = "linux")]
+        upower_error: None,
         known_devices: BTreeMap::new(),
         low: BTreeSet::new(),
         edit: None,
@@ -82,6 +84,64 @@ fn apply(model: &mut Model, readings: Vec<Device>, at: u64) -> BTreeSet<String> 
 
 fn ids(devices: &[&str]) -> BTreeSet<String> {
     devices.iter().map(|id| id.to_string()).collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn upower_suspend_disconnect_and_reconnect_keep_the_measurement_time() {
+    use gio::glib::Variant;
+    use std::collections::HashMap;
+
+    let mut m = model();
+    let path = "/org/freedesktop/UPower/devices/headset_test";
+    let id = format!("upower:{path}");
+    m.settings.tracked = Some([id.clone(), MOUSE.to_owned()].into());
+    let mut properties: HashMap<String, Variant> = HashMap::from([
+        ("Type".into(), 17u32.into()),
+        ("IsPresent".into(), true.into()),
+        ("UpdateTime".into(), START.into()),
+        ("Percentage".into(), 82.0f64.into()),
+    ]);
+    let reading_for_mouse = |at| vec![reading(MOUSE, Level::Percent(90), at)];
+    let update = |m: &mut Model, properties: &HashMap<String, Variant>, at| {
+        let mut devices = reading_for_mouse(at);
+        devices.extend(devices::reading(path, properties, at, true));
+        apply(m, devices, at)
+    };
+    assert_eq!(update(&mut m, &properties, START), ids(&[&id, MOUSE]));
+    assert_eq!(update(&mut m, &properties, START + 30), ids(&[&id, MOUSE]));
+    let wake = START + m.settings.poll_devices_secs + 46;
+    assert_eq!(update(&mut m, &properties, wake), ids(&[MOUSE]));
+    assert_eq!(
+        apply(&mut m, reading_for_mouse(wake + 1), wake + 1),
+        ids(&[MOUSE])
+    );
+    assert_eq!(
+        m.history
+            .as_ref()
+            .unwrap()
+            .view(Some(&id), 0)
+            .unwrap()
+            .points[0]
+            .until,
+        START
+    );
+    assert!(m.notices.is_empty());
+
+    properties.insert("UpdateTime".into(), (wake + 2).into());
+    properties.insert("Percentage".into(), 79.0f64.into());
+    assert_eq!(update(&mut m, &properties, wake + 3), ids(&[&id, MOUSE]));
+    let history = m.history.as_ref().unwrap().view(Some(&id), 0).unwrap();
+    assert_eq!(history.sessions, 2);
+    assert_eq!(
+        history
+            .points
+            .iter()
+            .map(|p| (p.at, p.level))
+            .collect::<Vec<_>>(),
+        [(START, 82), (wake + 2, 79)]
+    );
+    assert!(m.notices.is_empty());
 }
 
 #[test]

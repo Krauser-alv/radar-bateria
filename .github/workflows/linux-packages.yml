@@ -24,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libsqlite3-dev upower rpm xdotool xvfb libarchive-tools
+            librsvg2-dev libsqlite3-dev upower rpm xdotool xvfb libarchive-tools dbus-x11
       - name: Compilar y ejecutar pruebas
         run: |
           npm ci
@@ -54,31 +54,45 @@ jobs:
           dpkg-deb -f "${deb[0]}" Package Version Architecture Depends
           test "$(dpkg-deb -f "${deb[0]}" Package)" = radar-de-bateria
           test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          for dep in libsqlite3-0 upower libayatana-appindicator3-1 libwebkit2gtk-4.1-0 libgtk-3-0; do
+            dpkg-deb -f "${deb[0]}" Depends | grep -F "$dep"
+          done
           sudo apt-get install -y "./${deb[0]}"
           rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "${rpm[0]}"
           test "$(rpm -qp --qf '%{NAME}:%{ARCH}' "${rpm[0]}")" = radar-de-bateria:x86_64
           rpm -qpR "${rpm[0]}"
+          for dep in sqlite-libs upower libayatana-appindicator3.so.1 libwebkit2gtk-4.1.so.0 libgtk-3.so.0; do
+            rpm -qpR "${rpm[0]}" | grep -F "$dep"
+          done
           scratch=$(mktemp -d)
           dpkg-deb -x "${deb[0]}" "$scratch/deb"
           mkdir "$scratch/rpm"
           bsdtar -xf "${rpm[0]}" -C "$scratch/rpm"
+          (cd "$scratch" && "$GITHUB_WORKSPACE/${image[0]}" --appimage-extract > /dev/null)
           file "$scratch/deb/usr/bin/volt" "$scratch/rpm/usr/bin/volt"
           test -x "$scratch/deb/usr/bin/volt"
           test -x "$scratch/rpm/usr/bin/volt"
           test -n "$(find "$scratch/deb/usr/share/applications" -name '*.desktop' -print -quit)"
           test -n "$(find "$scratch/rpm/usr/share/applications" -name '*.desktop' -print -quit)"
-          for package in deb rpm; do
+          for package in deb rpm squashfs-root; do
             for license in LICENSE LICENSE-BATTERY-HUB LICENCIAS-TERCEROS.md; do
               test -n "$(find "$scratch/$package/usr/lib" -name "$license" -print -quit)"
             done
           done
+          image_lib="$scratch/squashfs-root/usr/lib"
+          for dep in libsqlite3.so.0 libayatana-appindicator3.so.1 libwebkit2gtk-4.1.so.0 libgtk-3.so.0; do
+            test -n "$(find "$image_lib" -name "$dep" -print -quit)"
+          done
+          linked=$(LD_LIBRARY_PATH="$image_lib" ldd "$scratch/squashfs-root/usr/bin/volt")
+          printf '%s\n' "$linked"
+          ! grep -F 'not found' <<< "$linked"
           for package in deb rpm AppImage; do
             executable="$scratch/$package/usr/bin/volt"
             case "$package" in
               deb) executable=/usr/bin/volt ;;
               AppImage) executable="${image[0]}" ;;
             esac
-            XDG_DATA_HOME="$scratch/data-$package" xvfb-run -a bash -euo pipefail -c '
+            XDG_DATA_HOME="$scratch/data-$package" dbus-run-session -- xvfb-run -a bash -euo pipefail -c '
               "$1" > "$2" 2>&1 &
               pid=$!
               trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true; cat \"$2\"" EXIT
@@ -98,3 +112,43 @@ jobs:
           name: Radar-Linux-x86_64-en-validacion
           path: paquetes/
           retention-days: 7
+
+  fedora:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Radar-Linux-x86_64
+          path: paquetes/
+      - name: Instalar y comprobar el RPM en Fedora 44
+        run: |
+          docker run --rm -v "$PWD/paquetes:/paquetes:ro" fedora:44 bash -euxo pipefail -c '
+            cd /paquetes
+            sha256sum -c SHA256SUMS-Linux.txt
+            dnf -y --setopt=install_weak_deps=False install /paquetes/Radar-*.rpm
+            rpm -q radar-de-bateria
+            rpm -V radar-de-bateria
+            test -x /usr/bin/volt
+            test -f "/usr/share/applications/Radar de Bateria.desktop"
+            linked=$(ldd /usr/bin/volt)
+            printf "%s\n" "$linked"
+            ! grep -F "not found" <<< "$linked"
+          '
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Comprobar la compilación de Windows
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          npm exec tauri -- build --no-bundle --ci -- --locked

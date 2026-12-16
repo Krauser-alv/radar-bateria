@@ -287,7 +287,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
         <p>No se guardaron los ajustes. {{saveIssue}}</p>
         <button type="button" class="button" @click="save">Reintentar guardado</button>
       </div>
-      <p v-if="error || snapshot.message" class="feedback error" role="alert">{{error || snapshot.message}}</p>
+      <p v-if="error || snapshot.message || snapshot.diagnostic?.upower_error" class="feedback error" role="alert">{{error || snapshot.message || snapshot.diagnostic?.upower_error}}</p>
       <p v-if="notice" class="feedback" role="status">{{notice}}</p>
       <DevicesView v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
@@ -313,7 +313,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
             <button v-else-if="device.supported" class="primary" :disabled="searching" @click="addDevice(device)">Añadir</button>
             <button v-else class="primary" :disabled="searching" @click="beginSetup(device)">Configurar</button>
           </div>
-          <div v-if="!foundDevices.length" class="empty">
+          <div v-if="!foundDevices.length && (searching || !snapshot.diagnostic?.upower_error)" class="empty">
             <h2>{{searching?'Buscando dispositivos…':'No hay dispositivos nuevos'}}</h2>
             <p v-if="!searching">Conecta un dispositivo y pulsa «Volver a buscar».</p>
             <button v-if="native && snapshot.diagnostic?.platform !== 'linux' && !searching" @click="action('bluetooth_settings')"><Bluetooth :size="14"/> Abrir Bluetooth de Windows</button>

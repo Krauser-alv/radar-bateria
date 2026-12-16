@@ -1,12 +1,36 @@
 pub use crate::device_catalog::{category, samples};
 use crate::domain::{Device, Level};
 use gio::glib::{variant::ObjectPath, Variant};
-use gio::{Cancellable, DBusCallFlags};
+use gio::{Cancellable, DBusCallFlags, DBusError};
 use std::{collections::HashMap, iter};
 
 const SERVICE: &str = "org.freedesktop.UPower";
 const DEVICE: &str = "org.freedesktop.UPower.Device";
 const ROOT: &str = "/org/freedesktop/UPower";
+type Properties = HashMap<String, Variant>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanError {
+    Bus,
+    Enumerate,
+    Partial,
+}
+
+impl ScanError {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Bus => "No se pudo conectar al bus del sistema para consultar UPower.",
+            Self::Enumerate => "UPower no respondió con una lista de dispositivos.",
+            Self::Partial => "UPower no pudo leer todos los dispositivos.",
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Scan {
+    pub devices: Vec<Device>,
+    pub error: Option<ScanError>,
+}
 
 pub fn xinput(_: u64) -> Vec<Device> {
     Vec::new()
@@ -21,9 +45,9 @@ pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
     pads
 }
 
-pub fn other(at: u64, bluetooth: bool) -> Vec<Device> {
+pub fn other(at: u64, bluetooth: bool) -> Result<Scan, ScanError> {
     let Ok(bus) = gio::bus_get_sync(gio::BusType::System, None::<&Cancellable>) else {
-        return Vec::new();
+        return Err(ScanError::Bus);
     };
     let Ok(reply) = bus.call_sync(
         Some(SERVICE),
@@ -36,40 +60,58 @@ pub fn other(at: u64, bluetooth: bool) -> Vec<Device> {
         1000,
         None::<&Cancellable>,
     ) else {
-        return Vec::new();
+        return Err(ScanError::Enumerate);
     };
     let Some((paths,)) = reply.get::<(Vec<ObjectPath>,)>() else {
-        return Vec::new();
+        return Err(ScanError::Enumerate);
     };
     let query = Variant::from((DEVICE,));
-    paths
-        .iter()
-        .filter_map(|path| {
-            let reply = bus
-                .call_sync(
-                    Some(SERVICE),
-                    path.as_str(),
-                    "org.freedesktop.DBus.Properties",
-                    "GetAll",
-                    Some(&query),
-                    None,
-                    DBusCallFlags::NONE,
-                    1000,
-                    None::<&Cancellable>,
-                )
-                .ok()?;
-            let (props,) = reply.get::<(HashMap<String, Variant>,)>()?;
-            reading(path.as_str(), &props, at, bluetooth)
-        })
-        .collect()
+    Ok(scan(
+        paths.iter().map(ObjectPath::as_str),
+        at,
+        bluetooth,
+        |path| {
+            match bus.call_sync(
+                Some(SERVICE),
+                path,
+                "org.freedesktop.DBus.Properties",
+                "GetAll",
+                Some(&query),
+                None,
+                DBusCallFlags::NONE,
+                1000,
+                None::<&Cancellable>,
+            ) {
+                Ok(reply) => reply
+                    .get::<(Properties,)>()
+                    .map(|(props,)| Some(props))
+                    .ok_or(()),
+                // The device can disappear between enumeration and the property query.
+                Err(error) if error.matches(DBusError::UnknownObject) => Ok(None),
+                Err(_) => Err(()),
+            }
+        },
+    ))
 }
 
-fn reading(
-    path: &str,
-    props: &HashMap<String, Variant>,
+fn scan<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
     at: u64,
     bluetooth: bool,
-) -> Option<Device> {
+    mut properties: impl FnMut(&str) -> Result<Option<Properties>, ()>,
+) -> Scan {
+    let mut result = Scan::default();
+    for path in paths {
+        match properties(path) {
+            Ok(Some(props)) => result.devices.extend(reading(path, &props, at, bluetooth)),
+            Ok(None) => {}
+            Err(()) => result.error = Some(ScanError::Partial),
+        }
+    }
+    result
+}
+
+pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) -> Option<Device> {
     let kind = props.get("Type")?.get::<u32>()?;
     if kind <= 1 || props.get("IsPresent").and_then(Variant::get::<bool>) != Some(true) {
         return None;
@@ -85,6 +127,10 @@ fn reading(
     if wireless && !bluetooth {
         return None;
     }
+    let updated = props.get("UpdateTime")?.get::<u64>()?;
+    if updated == 0 || updated > at {
+        return None;
+    }
     let state = props
         .get("State")
         .and_then(Variant::get::<u32>)
@@ -96,11 +142,7 @@ fn reading(
         Some(7 | 8) => Level::Tier(3),
         _ => {
             let percent = props.get("Percentage")?.get::<f64>()?;
-            let updated = props
-                .get("UpdateTime")
-                .and_then(Variant::get::<u64>)
-                .unwrap_or(0);
-            if !(0.0..=100.0).contains(&percent) || (state == 0 && updated == 0) {
+            if !(0.0..=100.0).contains(&percent) {
                 return None;
             }
             Level::Percent(percent.round() as u8)
@@ -134,7 +176,7 @@ fn reading(
         connection: if wireless { "bluetooth" } else { "system" }.into(),
         level,
         charging: state == 1,
-        at,
+        at: updated,
     })
 }
 
@@ -153,7 +195,12 @@ mod tests {
             ("NativePath".to_owned(), "/org/bluez/hci0/dev_test".into()),
         ]);
         let path = "/org/freedesktop/UPower/devices/headset_test";
+        assert!(reading(path, &props, 42, true).is_none());
+        props.insert("UpdateTime".into(), 43u64.into());
+        assert!(reading(path, &props, 42, true).is_none());
+        props.insert("UpdateTime".into(), 41u64.into());
         let device = reading(path, &props, 42, true).unwrap();
+        assert_eq!(device.at, 41);
         assert_eq!(device.category, "headset");
         assert_eq!(device.level, Level::Percent(68));
         assert!(device.charging);
@@ -162,6 +209,7 @@ mod tests {
         assert!(reading(path, &props, 42, true).is_none());
         props.insert("IsPresent".into(), true.into());
         props.insert("State".into(), 0u32.into());
+        props.insert("UpdateTime".into(), 0u64.into());
         assert!(reading(path, &props, 42, true).is_none());
         props.insert("UpdateTime".into(), 41u64.into());
         let updated = reading(path, &props, 42, true).unwrap();
@@ -172,5 +220,33 @@ mod tests {
             reading(path, &props, 42, true).unwrap().level,
             Level::Tier(1)
         );
+    }
+
+    #[test]
+    fn empty_enumeration_and_disconnect_races_are_distinct_from_read_errors() {
+        let empty = scan([], 42, true, |_| unreachable!());
+        assert!(empty.devices.is_empty());
+        assert_eq!(empty.error, None);
+        let removed = scan(["/device"], 42, true, |_| Ok(None));
+        assert!(removed.devices.is_empty());
+        assert_eq!(removed.error, None);
+        let unavailable = scan(["/device"], 42, true, |_| Err(()));
+        assert!(unavailable.devices.is_empty());
+        assert_eq!(unavailable.error, Some(ScanError::Partial));
+
+        let partial = scan(["/good", "/missing"], 42, true, |path| {
+            if path == "/good" {
+                Ok(Some(HashMap::from([
+                    ("Type".into(), 6u32.into()),
+                    ("IsPresent".into(), true.into()),
+                    ("UpdateTime".into(), 40u64.into()),
+                    ("Percentage".into(), 25.0f64.into()),
+                ])))
+            } else {
+                Err(())
+            }
+        });
+        assert_eq!(partial.devices[0].at, 40);
+        assert_eq!(partial.error, Some(ScanError::Partial));
     }
 }

@@ -92,6 +92,8 @@ struct Model {
     screens: Vec<Screen>,
     pads: Vec<Device>,
     other: Vec<Device>,
+    #[cfg(target_os = "linux")]
+    upower_error: Option<devices::ScanError>,
     known_devices: BTreeMap<String, KnownDevice>,
     low: BTreeSet<String>,
     edit: Option<Instant>,
@@ -572,6 +574,8 @@ struct Diagnostic {
     data_path: String,
     overlay_windows: usize,
     sqlite: bool,
+    #[cfg(target_os = "linux")]
+    upower_error: Option<&'static str>,
 }
 #[tauri::command]
 fn snapshot(state: State<Shared>) -> Snapshot {
@@ -635,6 +639,8 @@ fn snapshot(state: State<Shared>) -> Snapshot {
             data_path: m.dir.display().to_string(),
             overlay_windows: m.layers.len(),
             sqlite: m.history.is_some(),
+            #[cfg(target_os = "linux")]
+            upower_error: m.upower_error.map(devices::ScanError::message),
         },
     }
 }
@@ -1099,7 +1105,10 @@ fn workers(app: &AppHandle) {
                     )
                 };
                 let at = now();
+                #[cfg(windows)]
                 let mut other = devices::other(at, bluetooth);
+                #[cfg(target_os = "linux")]
+                let scan = devices::other(at, bluetooth);
                 let legacy_ids = migrate
                     .then(|| {
                         devices::paired_bluetooth_ids()
@@ -1108,12 +1117,24 @@ fn workers(app: &AppHandle) {
                     })
                     .unwrap_or_default();
                 let items = (inventory || !calibrated.is_empty()).then(headsets::discover);
+                #[cfg(windows)]
                 if !state.capturing.load(Ordering::Acquire) {
                     if let Some(items) = &items {
                         other.extend(headsets::calibrated(items, &calibrated, at));
                     }
                 }
                 let mut m = state.model.lock().unwrap();
+                #[cfg(target_os = "linux")]
+                let mut other = match scan {
+                    Ok(scan) => {
+                        m.upower_error = scan.error;
+                        scan.devices
+                    }
+                    Err(error) => {
+                        m.upower_error = Some(error);
+                        m.other.clone()
+                    }
+                };
                 for device in &mut other {
                     if device.source == "calibrated_hid" && !device.level.valid() {
                         if let Some(previous) = m.other.iter().find(|d| {
@@ -1291,6 +1312,8 @@ fn main() {
                 screens: native::screens(app.handle()),
                 pads: Vec::new(),
                 other: Vec::new(),
+                #[cfg(target_os = "linux")]
+                upower_error: None,
                 known_devices,
                 low: BTreeSet::new(),
                 edit: None,
