@@ -61,6 +61,11 @@ jobs:
           test -x "$scratch/rpm/usr/bin/volt"
           test -n "$(find "$scratch/deb/usr/share/applications" -name '*.desktop' -print -quit)"
           test -n "$(find "$scratch/rpm/usr/share/applications" -name '*.desktop' -print -quit)"
+          for package in deb rpm; do
+            for license in LICENSE LICENSE-BATTERY-HUB LICENCIAS-TERCEROS.md; do
+              test -n "$(find "$scratch/$package/usr/lib" -name "$license" -print -quit)"
+            done
+          done
           for package in deb rpm AppImage; do
             executable="$scratch/$package/usr/bin/volt"
             case "$package" in
