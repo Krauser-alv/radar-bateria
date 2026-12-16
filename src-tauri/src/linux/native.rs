@@ -93,11 +93,12 @@ pub fn screens(app: &AppHandle) -> Vec<Screen> {
 
 pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
     let parent = window.gtk_window().map_err(|error| error.to_string())?;
-    let dialog = gtk::FileChooserDialog::new(
-        Some("Guardar historial de Radar"),
-        Some(&parent),
-        gtk::FileChooserAction::Save,
-    );
+    let dialog = gtk::FileChooserDialog::builder()
+        .title("Guardar historial de Radar")
+        .transient_for(&parent)
+        .modal(true)
+        .action(gtk::FileChooserAction::Save)
+        .build();
     dialog.add_buttons(&[
         ("Cancelar", gtk::ResponseType::Cancel),
         ("Guardar", gtk::ResponseType::Accept),

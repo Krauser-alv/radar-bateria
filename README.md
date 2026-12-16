@@ -2,7 +2,7 @@
 
 # Radar de Batería
 
-Radar de Batería muestra la carga de periféricos compatibles en Windows. El indicador flotante nativo puede seguir visible con el panel cerrado. Los ajustes y las lecturas se guardan localmente.
+Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el indicador flotante puede seguir visible con el panel cerrado. En Linux, el panel lee las baterías que el sistema expone mediante UPower. Los ajustes y las lecturas se guardan localmente.
 
 ![Panel Dispositivos en tema oscuro](docs/capturas/radar-oscuro.png)
 
@@ -10,11 +10,21 @@ Radar de Batería muestra la carga de periféricos compatibles en Windows. El in
 
 ## Instalación
 
+### Windows x64
+
 Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime. Descarga los paquetes en [GitHub Releases](https://github.com/Krauser-alv/radar-bateria/releases).
 
 - **Instalador para Windows.** Ejecuta Setup.exe para instalar la aplicación para tu cuenta.
 - **Paquete portátil.** Extrae el ZIP en una carpeta escribible y abre **Radar de Batería.exe**. Mantén junta la carpeta app con el lanzador. El portátil conserva sus datos junto al ejecutable.
 - **Portátil autoextraíble.** Elige una carpeta escribible al ejecutar el archivo si prefieres extraer el mismo paquete sin abrir el ZIP.
+
+### Linux x86-64
+
+- **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.0.0-Linux-x86_64.deb`.
+- **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.0.0-Linux-x86_64.rpm`.
+- **AppImage.** Dale permiso de ejecución al archivo y ábrelo. Para mostrar baterías, el sistema debe tener UPower activo. Si el entorno carece de FUSE, puedes usar `--appimage-extract-and-run`.
+
+La edición de Linux incluye el panel, las lecturas detectadas por UPower, las preferencias y el historial. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID son funciones de la edición de Windows. La bandeja en Linux depende del entorno de escritorio.
 
 ## Uso
 
