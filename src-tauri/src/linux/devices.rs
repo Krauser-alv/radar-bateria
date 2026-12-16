@@ -85,11 +85,27 @@ fn reading(
     if wireless && !bluetooth {
         return None;
     }
-    let state = props.get("State")?.get::<u32>()?;
-    let percent = props.get("Percentage")?.get::<f64>()?;
-    if state == 0 || !(0.0..=100.0).contains(&percent) {
-        return None;
-    }
+    let state = props
+        .get("State")
+        .and_then(Variant::get::<u32>)
+        .unwrap_or(0);
+    let level = match props.get("BatteryLevel").and_then(Variant::get::<u32>) {
+        Some(4) => Level::Tier(0),
+        Some(3) => Level::Tier(1),
+        Some(6) => Level::Tier(2),
+        Some(7 | 8) => Level::Tier(3),
+        _ => {
+            let percent = props.get("Percentage")?.get::<f64>()?;
+            let updated = props
+                .get("UpdateTime")
+                .and_then(Variant::get::<u64>)
+                .unwrap_or(0);
+            if !(0.0..=100.0).contains(&percent) || (state == 0 && updated == 0) {
+                return None;
+            }
+            Level::Percent(percent.round() as u8)
+        }
+    };
     let (fallback, device_category) = match kind {
         2 => ("Batería", "other"),
         3 => ("UPS", "other"),
@@ -116,7 +132,7 @@ fn reading(
         .into(),
         source: "upower".into(),
         connection: if wireless { "bluetooth" } else { "system" }.into(),
-        level: Level::Percent(percent.round() as u8),
+        level,
         charging: state == 1,
         at,
     })
@@ -147,5 +163,14 @@ mod tests {
         props.insert("IsPresent".into(), true.into());
         props.insert("State".into(), 0u32.into());
         assert!(reading(path, &props, 42, true).is_none());
+        props.insert("UpdateTime".into(), 41u64.into());
+        let updated = reading(path, &props, 42, true).unwrap();
+        assert_eq!(updated.level, Level::Percent(68));
+        assert!(!updated.charging);
+        props.insert("BatteryLevel".into(), 3u32.into());
+        assert_eq!(
+            reading(path, &props, 42, true).unwrap().level,
+            Level::Tier(1)
+        );
     }
 }
