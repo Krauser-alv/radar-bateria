@@ -1077,6 +1077,7 @@ fn tick(app: &AppHandle) {
         }
     }
     drop(m);
+    #[cfg(windows)]
     draw(app);
 }
 fn workers(app: &AppHandle) {
