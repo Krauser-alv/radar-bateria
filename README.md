@@ -10,27 +10,32 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 
 ## Instalación
 
+| Sistema | Descargas | SHA-256 |
+| --- | --- | --- |
+| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/SHA256SUMS.txt) |
+| Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/SHA256SUMS-Linux.txt) |
+
 ### Windows x64
 
-Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime. Descarga los paquetes en [GitHub Releases](https://github.com/Krauser-alv/radar-bateria/releases).
+Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime.
 
 - **Instalador para Windows.** Ejecuta Setup.exe para instalar la aplicación para tu cuenta.
 - **Paquete portátil.** Extrae el ZIP en una carpeta escribible y abre **Radar de Batería.exe**. Mantén junta la carpeta app con el lanzador. El portátil conserva sus datos junto al ejecutable.
 - **Portátil autoextraíble.** Elige una carpeta escribible al ejecutar el archivo si prefieres extraer el mismo paquete sin abrir el ZIP.
 
-### Linux x86-64
+### Linux x86-64 · edición experimental
 
 - **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.0.0-Linux-x86_64.deb`.
 - **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.0.0-Linux-x86_64.rpm`.
 - **AppImage.** Dale permiso de ejecución al archivo y ábrelo. Para mostrar baterías, el sistema debe tener UPower activo. Si el entorno carece de FUSE, puedes usar `--appimage-extract-and-run`.
 
-La edición de Linux incluye el panel, las lecturas detectadas por UPower, las preferencias y el historial. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID son funciones de la edición de Windows. La bandeja en Linux depende del entorno de escritorio.
+La edición experimental incluye el panel, las lecturas detectadas por UPower, las preferencias y el historial. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID son funciones de Windows. La bandeja en Linux depende del entorno de escritorio. Las compilaciones se prueban en Ubuntu y la instalación del RPM se valida en Fedora. La compatibilidad con periféricos físicos en Linux sigue pendiente. [Compatibilidad y dependencias](docs/COMPATIBILIDAD.md#linux-x86-64)
 
 ## Uso
 
 - En **Añadir dispositivo**, selecciona los periféricos que quieres seguir. **Dispositivos** muestra sus lecturas y abre el historial, con exportación CSV y registro de cambios de pilas.
-- En **Ajustes → Indicador flotante**, elige el estilo, la opacidad y la posición. El atajo inicial es **Ctrl + Alt + B**. Para juegos, usa el modo ventana sin bordes.
-- En bandeja, el indicador y las consultas pueden seguir activos con el panel cerrado. Los intervalos de XInput y de otros dispositivos se ajustan por separado.
+- En Windows, **Ajustes → Indicador flotante** permite elegir el estilo, la opacidad y la posición. El atajo inicial es **Ctrl + Alt + B**. El modo ventana sin bordes permite ver el indicador durante el juego.
+- Las consultas pueden seguir activas con el panel cerrado. En Windows, los intervalos de XInput y de otros dispositivos se ajustan por separado.
 - Las preferencias incluyen tema del sistema, claro u oscuro, tarjetas compactas, alias, orden y alertas configurables.
 
 Consulta [los dispositivos y conexiones compatibles](docs/COMPATIBILIDAD.md).
@@ -41,7 +46,7 @@ El portátil guarda los ajustes y el historial en **app/Volt-data**. La instalac
 
 ## Desarrollo y rendimiento
 
-El panel usa Vue 3 y Tauri 2 con WebView2. Rust consulta las fuentes de batería, guarda los datos en SQLite y dibuja el indicador en Win32. [Arquitectura](docs/ARQUITECTURA.md)
+El panel usa Vue 3 y Tauri 2 con WebView2 en Windows y WebKitGTK 4.1 en Linux. Rust consulta las fuentes de batería y guarda los datos en SQLite. El indicador flotante de Windows usa Win32. [Arquitectura](docs/ARQUITECTURA.md)
 
 Usa Node.js 22.12 o posterior, Rust estable, herramientas de compilación x64 y WebView2. Instala las dependencias con npm ci y ejecuta npm run dev para la vista simulada o npm run live para el panel nativo con datos portátiles de desarrollo. [Desarrollo y pruebas](CONTRIBUTING.md)
 

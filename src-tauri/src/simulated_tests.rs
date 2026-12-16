@@ -38,12 +38,14 @@ fn model() -> Model {
         known_devices: BTreeMap::new(),
         low: BTreeSet::new(),
         edit: None,
+        #[cfg(windows)]
         drag: None,
         demo: 0,
         search_requested: 0,
         search_completed: 0,
         discovery_requested: false,
         inventory: Vec::new(),
+        #[cfg(windows)]
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
         db_preferences: false,
@@ -74,12 +76,14 @@ fn apply(model: &mut Model, readings: Vec<Device>, at: u64) -> BTreeSet<String> 
     model.other = readings;
     model.apply_readings(at);
     assert!(model.message.is_none(), "{:?}", model.message);
-    build_layers_at(model, at)
+    #[cfg(windows)]
+    let rows = build_layers_at(model, at)
         .into_values()
         .flat_map(|layer| layer.widgets)
-        .flat_map(|widget| widget.rows)
-        .map(|row| row.id)
-        .collect()
+        .flat_map(|widget| widget.rows);
+    #[cfg(target_os = "linux")]
+    let rows = model.rows_at(0, at).into_iter();
+    rows.map(|row| row.id).collect()
 }
 
 fn ids(devices: &[&str]) -> BTreeSet<String> {

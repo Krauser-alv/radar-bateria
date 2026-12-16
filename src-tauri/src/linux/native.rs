@@ -138,9 +138,6 @@ pub fn escape(_: &Host, _: bool) {}
 pub fn fullscreen() -> bool {
     false
 }
-pub fn mouse_down() -> bool {
-    false
-}
 pub fn startup_error(text: &str) {
     eprintln!("{text}");
 }

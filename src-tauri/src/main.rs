@@ -18,7 +18,11 @@ mod simulated_tests;
 mod storage;
 
 use domain::{Axis, Device, KnownDevice, Placement, Profile, Settings};
-use geometry::{Layout, Rect, Screen};
+#[cfg(windows)]
+use geometry::Layout;
+#[cfg(any(windows, test))]
+use geometry::Rect;
+use geometry::Screen;
 use history::{History, HistoryView};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -56,6 +60,7 @@ struct Row {
     demo: bool,
 }
 #[derive(Clone, Debug)]
+#[cfg(windows)]
 struct Widget {
     key: String,
     rows: Vec<Row>,
@@ -65,6 +70,7 @@ struct Widget {
     opacity: u8,
 }
 #[derive(Clone, Debug)]
+#[cfg(windows)]
 struct Layer {
     scale: f64,
     widgets: Vec<Widget>,
@@ -73,6 +79,7 @@ struct Layer {
     editing: bool,
 }
 #[derive(Clone)]
+#[cfg(windows)]
 struct Drag {
     key: String,
     grab: (f64, f64),
@@ -97,12 +104,14 @@ struct Model {
     known_devices: BTreeMap<String, KnownDevice>,
     low: BTreeSet<String>,
     edit: Option<Instant>,
+    #[cfg(windows)]
     drag: Option<Drag>,
     demo: usize,
     search_requested: u64,
     search_completed: u64,
     discovery_requested: bool,
     inventory: Vec<headsets::DiscoveredHid>,
+    #[cfg(windows)]
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
     db_preferences: bool,
@@ -341,10 +350,12 @@ impl Model {
     }
 }
 
+#[cfg(windows)]
 fn build_layers(m: &Model) -> BTreeMap<String, Layer> {
     build_layers_at(m, now())
 }
 
+#[cfg(windows)]
 fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
     let p = m.profile();
     let editing = m.edit.is_some();
@@ -510,7 +521,10 @@ pub fn stop_edit(app: &AppHandle) {
         let state = app.state::<Shared>();
         let mut m = state.model.lock().unwrap();
         m.edit = None;
-        m.drag = None;
+        #[cfg(windows)]
+        {
+            m.drag = None;
+        }
     }
     native::escape(&app.state::<native::Host>(), false);
     changed(app);
@@ -637,7 +651,10 @@ fn snapshot(state: State<Shared>) -> Snapshot {
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
             data_path: m.dir.display().to_string(),
+            #[cfg(windows)]
             overlay_windows: m.layers.len(),
+            #[cfg(target_os = "linux")]
+            overlay_windows: 0,
             sqlite: m.history.is_some(),
             #[cfg(target_os = "linux")]
             upower_error: m.upower_error.map(devices::ScanError::message),
@@ -861,6 +878,7 @@ async fn capture_hid(app: AppHandle, id: String) -> Result<Vec<headsets::Capture
     state.capturing.store(false, Ordering::Release);
     result.map_err(|error| error.to_string())
 }
+#[cfg(windows)]
 fn start_drag(app: &AppHandle, key: &str, x: i32, y: i32) {
     let state = app.state::<Shared>();
     let mut model = state.model.lock().unwrap();
@@ -1032,13 +1050,16 @@ fn tray_action(app: &AppHandle, menu: tauri::menu::MenuEvent) {
 
 fn tick(app: &AppHandle) {
     let state = app.state::<Shared>();
-    let mut m = state.model.lock().unwrap();
+    let m = state.model.lock().unwrap();
     let clock = Instant::now();
     if m.edit.is_some_and(|t| t <= clock) {
         drop(m);
         stop_edit(app);
         return;
     }
+    #[cfg(windows)]
+    let mut m = m;
+    #[cfg(windows)]
     if let Some(mut drag) = m.drag.clone() {
         if let Ok(pos) = app.cursor_position() {
             let p = m.profile();
@@ -1201,7 +1222,10 @@ fn workers(app: &AppHandle) {
                 m.apply_readings(now());
                 publish = true;
             }
+            #[cfg(windows)]
             let dragging = m.drag.is_some();
+            #[cfg(target_os = "linux")]
+            let dragging = false;
             let editing = m.edit.is_some();
             let tick_due = instant >= next_tick && editing;
             let interval = if dragging {
@@ -1317,12 +1341,14 @@ fn main() {
                 known_devices,
                 low: BTreeSet::new(),
                 edit: None,
+                #[cfg(windows)]
                 drag: None,
                 demo: 0,
                 search_requested: 0,
                 search_completed: 0,
                 discovery_requested: false,
                 inventory: Vec::new(),
+                #[cfg(windows)]
                 layers: BTreeMap::new(),
                 history,
                 db_preferences,

@@ -1,3 +1,4 @@
+#[cfg(any(windows, test))]
 use crate::domain::{Axis, Placement, Profile};
 use serde::Serialize;
 
@@ -8,6 +9,7 @@ pub struct Rect {
     pub w: u32,
     pub h: u32,
 }
+#[cfg(any(windows, test))]
 impl Rect {
     pub fn right(self) -> i32 {
         self.x + self.w as i32
@@ -29,12 +31,14 @@ pub struct Screen {
     pub scale: f64,
     pub primary: bool,
 }
+#[cfg(any(windows, test))]
 impl Screen {
     pub fn px(&self, dp: f64) -> u32 {
         (dp * self.scale).round().max(1.0) as u32
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn screen_for<'a>(screens: &'a [Screen], id: &str) -> Option<&'a Screen> {
     screens
         .iter()
@@ -42,6 +46,7 @@ pub fn screen_for<'a>(screens: &'a [Screen], id: &str) -> Option<&'a Screen> {
         .or_else(|| screens.iter().find(|s| s.primary))
         .or_else(|| screens.first())
 }
+#[cfg(any(windows, test))]
 pub fn screen_at(screens: &[Screen], x: i32, y: i32) -> Option<&Screen> {
     screens
         .iter()
@@ -57,6 +62,7 @@ pub fn screen_at(screens: &[Screen], x: i32, y: i32) -> Option<&Screen> {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg(any(windows, test))]
 pub struct Layout {
     pub cols: usize,
     pub max_cells: usize,
@@ -64,6 +70,7 @@ pub struct Layout {
     pub height: u32,
 }
 
+#[cfg(any(windows, test))]
 pub fn layout(s: &Screen, p: &Profile, count: usize) -> Layout {
     let zoom = f64::from(p.size) / 100.0;
     let width = match p.style {
@@ -89,6 +96,7 @@ pub fn layout(s: &Screen, p: &Profile, count: usize) -> Layout {
     }
 }
 
+#[cfg(any(windows, test))]
 fn place_axis(start: i32, span: u32, size: u32, scale: f64, axis: &Axis) -> i32 {
     let free = span.saturating_sub(size);
     let gap = |dp| (f64::from(dp) * scale).round() as u32;
@@ -100,6 +108,7 @@ fn place_axis(start: i32, span: u32, size: u32, scale: f64, axis: &Axis) -> i32 
     start + offset as i32
 }
 
+#[cfg(any(windows, test))]
 pub fn positioned(s: &Screen, p: &Placement, l: Layout) -> Rect {
     Rect {
         x: place_axis(s.work.x, s.work.w, l.width, s.scale, &p.x),
@@ -108,6 +117,7 @@ pub fn positioned(s: &Screen, p: &Placement, l: Layout) -> Rect {
         h: l.height,
     }
 }
+#[cfg(any(windows, test))]
 fn magnet(s: i32, span: u32, len: u32, start: i32, snap: u32) -> Axis {
     let free = span.saturating_sub(len);
     let offset = (start - i32::min(start, s)).min(free as i32) as u32;
@@ -121,6 +131,7 @@ fn magnet(s: i32, span: u32, len: u32, start: i32, snap: u32) -> Axis {
         Axis::Free(f64::from(offset) / f64::from(free))
     }
 }
+#[cfg(any(windows, test))]
 pub fn dragged(s: &Screen, layout: Layout, x: i32, y: i32, grab: (f64, f64)) -> Placement {
     let x = x - (grab.0 * s.scale).round() as i32;
     let y = y - (grab.1 * s.scale).round() as i32;
