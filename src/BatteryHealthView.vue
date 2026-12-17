@@ -4,6 +4,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {RefreshCw} from 'lucide-vue-next'
 import BatteryHealthCard from './BatteryHealthCard.vue'
 import Segmented from './Segmented.vue'
+import './battery-health.css'
 
 const props=defineProps({native:Boolean,visible:Boolean,examples:Boolean,device:String,prefs:Function,revision:Number})
 const emit=defineEmits(['examples','option'])

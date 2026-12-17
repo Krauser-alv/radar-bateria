@@ -1,10 +1,8 @@
 <script setup>
-import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
 import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Bluetooth,Plus,RefreshCw,Settings2,X} from 'lucide-vue-next'
-import BatteryHealthView from './BatteryHealthView.vue'
-import './battery-health.css'
 import DeviceIcon from './DeviceIcon.vue'
 import History from './History.vue'
 import SetupCalibration from './SetupCalibration.vue'
@@ -14,6 +12,7 @@ import WindowBar from './WindowBar.vue'
 import {clone,defaults,levelText,selected,sources} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
+const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
 const native=isTauri()
 const nav=[['devices','Dispositivos',BatteryMedium],['discover','Añadir dispositivo',Plus],['health','Salud de batería',Activity],['settings','Ajustes',Settings2]]
 const page=ref('devices')
