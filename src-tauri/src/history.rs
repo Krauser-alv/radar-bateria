@@ -1,3 +1,4 @@
+use crate::battery::trends::{Analysis, Reading, MAX_GAP};
 use crate::domain::{Device, KnownDevice, Level};
 use crate::{domain::Settings, storage};
 use serde::Serialize;
@@ -19,6 +20,24 @@ extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: *mut c_void) -> c_int;
+    fn sqlite3_prepare_v2(
+        db: *mut c_void,
+        sql: *const c_char,
+        count: c_int,
+        statement: *mut *mut c_void,
+        tail: *mut *const c_char,
+    ) -> c_int;
+    fn sqlite3_bind_text(
+        statement: *mut c_void,
+        index: c_int,
+        value: *const c_char,
+        count: c_int,
+        destructor: Option<unsafe extern "C" fn(*mut c_void)>,
+    ) -> c_int;
+    fn sqlite3_step(statement: *mut c_void) -> c_int;
+    fn sqlite3_finalize(statement: *mut c_void) -> c_int;
+    fn sqlite3_column_text(statement: *mut c_void, index: c_int) -> *const c_char;
+    fn sqlite3_column_int64(statement: *mut c_void, index: c_int) -> i64;
     fn sqlite3_errmsg(db: *mut c_void) -> *const c_char;
     fn sqlite3_exec(
         db: *mut c_void,
@@ -30,6 +49,29 @@ extern "C" {
         err: *mut *mut c_char,
     ) -> c_int;
 }
+struct Statement(*mut c_void);
+
+impl Drop for Statement {
+    fn drop(&mut self) {
+        unsafe { sqlite3_finalize(self.0) };
+    }
+}
+
+impl Statement {
+    fn text(&self, index: c_int) -> &str {
+        let ptr = unsafe { sqlite3_column_text(self.0, index) };
+        if ptr.is_null() {
+            ""
+        } else {
+            unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or_default()
+        }
+    }
+
+    fn number(&self, index: c_int) -> i64 {
+        unsafe { sqlite3_column_int64(self.0, index) }
+    }
+}
+
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\0', "�").replace('\'', "''"))
 }
@@ -123,6 +165,8 @@ pub struct History {
     active: BTreeMap<String, Active>,
     seq: i64,
     cleaned: u64,
+    health_revision: u64,
+    health_erase_epoch: u64,
 }
 // The desktop state owns the connection and serializes all access with a mutex.
 unsafe impl Send for History {}
@@ -135,13 +179,15 @@ impl Drop for History {
 impl History {
     pub fn open(path: &Path) -> Result<Self, String> {
         let mut history = Self::connect(path, false)?;
-        history.query("PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;
+        history.query("PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;")?;
+        // Schema setup is idempotent and atomic for both old and empty databases.
+        history.query("BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL,
             session INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, kind TEXT NOT NULL, level INTEGER NOT NULL, charging INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS readings_device_time ON readings(device, at);
             CREATE INDEX IF NOT EXISTS readings_time ON readings(at);
             CREATE TABLE IF NOT EXISTS device_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);")?;
+            CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); COMMIT;")?;
         history.seq = history
             .query("SELECT COALESCE(MAX(id),0) FROM readings")?
             .first()
@@ -178,6 +224,8 @@ impl History {
             active: BTreeMap::new(),
             seq: 0,
             cleaned: 0,
+            health_revision: 0,
+            health_erase_epoch: 0,
         };
         if code != 0 {
             return Err(history.error());
@@ -256,6 +304,7 @@ impl History {
                 now.saturating_sub(u64::from(retention) * 86400)
             ))?;
             self.cleaned = now;
+            self.health_revision += 1;
         }
         let present: BTreeSet<_> = devices
             .iter()
@@ -275,7 +324,8 @@ impl History {
             };
             let continuous = previous.filter(|a| {
                 !a.split_next
-                    && d.at.saturating_sub(a.seen) <= 65
+                    && d.at.saturating_sub(a.seen) <= MAX_GAP
+                    && std::mem::discriminant(&d.level) == std::mem::discriminant(&a.sample.level)
                     && d.source == a.sample.source
                     && d.charging == a.sample.charging
                     && d.level.score() <= a.sample.level.score()
@@ -306,6 +356,7 @@ impl History {
                 level,
                 u8::from(d.charging)
             ))?;
+            self.health_revision += 1;
             self.active.insert(
                 d.id.clone(),
                 Active {
@@ -338,8 +389,101 @@ impl History {
                 self.reset_sessions();
             }
         }
+        self.health_revision += 1;
+        self.health_erase_epoch = self.health_revision;
         Ok(())
     }
+    pub fn health_revision(&self) -> u64 {
+        self.health_revision
+    }
+
+    pub fn health_erase_epoch(&self) -> u64 {
+        self.health_erase_epoch
+    }
+
+    pub fn health_analyses(
+        &self,
+        devices: &BTreeMap<String, u64>,
+        since: u64,
+        now: u64,
+    ) -> Result<BTreeMap<String, Analysis>, String> {
+        let mut analyses: BTreeMap<String, Analysis> = devices
+            .keys()
+            .map(|id| (id.clone(), Analysis::default()))
+            .collect();
+        if devices.is_empty() {
+            return Ok(analyses);
+        }
+        // Reuse the per-device time index and stream the snapshot without retaining readings.
+        let placeholders = vec!["?"; devices.len()].join(",");
+        let sql = CString::new(format!(
+            "SELECT device,source,kind,session,at,until,level,charging FROM readings
+             WHERE device IN ({placeholders}) AND at >= {since} AND at <= {now}
+             ORDER BY device,at,id"
+        ))
+        .map_err(|error| error.to_string())?;
+        let mut statement = ptr::null_mut();
+        if unsafe { sqlite3_prepare_v2(self.db, sql.as_ptr(), -1, &mut statement, ptr::null_mut()) }
+            != 0
+        {
+            return Err(self.error());
+        }
+        let statement = Statement(statement);
+        for (index, id) in devices.keys().enumerate() {
+            // SQLITE_STATIC is safe because devices outlives the statement and each key is immutable.
+            if unsafe {
+                sqlite3_bind_text(
+                    statement.0,
+                    (index + 1) as c_int,
+                    id.as_ptr().cast(),
+                    id.len() as c_int,
+                    None,
+                )
+            } != 0
+            {
+                return Err(self.error());
+            }
+        }
+        loop {
+            const SQLITE_ROW: c_int = 100;
+            const SQLITE_DONE: c_int = 101;
+            match unsafe { sqlite3_step(statement.0) } {
+                SQLITE_DONE => return Ok(analyses),
+                SQLITE_ROW => {
+                    let id = statement.text(0);
+                    let Some(analysis) = analyses.get_mut(id) else {
+                        continue;
+                    };
+                    let (Ok(at), Ok(until), Ok(level)) = (
+                        u64::try_from(statement.number(4)),
+                        u64::try_from(statement.number(5)),
+                        u8::try_from(statement.number(6)),
+                    ) else {
+                        continue;
+                    };
+                    let charging = statement.number(7);
+                    if !(0..=1).contains(&charging) {
+                        continue;
+                    }
+                    analysis.read(
+                        Reading {
+                            source: statement.text(1),
+                            kind: statement.text(2),
+                            session: statement.number(3),
+                            at,
+                            until,
+                            level,
+                            charging: charging == 1,
+                        },
+                        since.max(devices[id]),
+                        now,
+                    );
+                }
+                _ => return Err(self.error()),
+            }
+        }
+    }
+
     pub fn latest_devices(&self) -> Result<Vec<(String, String, u64)>, String> {
         Ok(self
             .query("SELECT device,name,MAX(until) FROM readings GROUP BY device")?
@@ -629,6 +773,86 @@ fn predict(points: &[Point]) -> Option<Estimate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_database_preserves_history_preferences_and_catalog_and_erases_derived_metrics() {
+        let path = std::env::temp_dir().join(format!(
+            "volt-health-migration-{}.sqlite3",
+            std::process::id()
+        ));
+        let legacy = History::connect(&path, false).unwrap();
+        legacy.query(
+            "CREATE TABLE readings(id INTEGER PRIMARY KEY,device TEXT NOT NULL,name TEXT NOT NULL,
+             source TEXT NOT NULL,session INTEGER NOT NULL,at INTEGER NOT NULL,until INTEGER NOT NULL,
+             kind TEXT NOT NULL,level INTEGER NOT NULL,charging INTEGER NOT NULL);
+             CREATE TABLE preferences(id INTEGER PRIMARY KEY,json TEXT NOT NULL);
+             CREATE TABLE device_catalog(id TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL);
+             INSERT INTO preferences VALUES(1,'{\"version\":4,\"retention\":30,\"devices\":{\"old\":{\"alias\":\"Original\"}}}');
+             INSERT INTO device_catalog VALUES('old','Audífonos','headset');
+             INSERT INTO readings VALUES
+             (1,'old','Audífonos','usb',1,1000,1010,'percent',82,0),
+             (2,'old','Audífonos','usb',1,1020,1320,'percent',80,0),
+             (3,'old','Audífonos','usb',1,1330,1630,'percent',70,0),
+             (4,'old','Audífonos','usb',1,1640,1650,'percent',60,0)"
+        ).unwrap();
+        drop(legacy);
+        let mut migrated = History::open(&path).unwrap();
+        let settings = migrated.load_preferences().unwrap().unwrap();
+        assert_eq!(settings.retention, 30);
+        assert_eq!(settings.devices["old"].alias, "Original");
+        assert!(settings.devices["old"].battery.is_default());
+        assert_eq!(migrated.known_devices().unwrap()[0].id, "old");
+        let devices = BTreeMap::from([("old".into(), 0), ("device'2".into(), 0)]);
+        let analyze = |db: &History| {
+            db.health_analyses(&devices, 0, 2000)
+                .unwrap()
+                .remove("old")
+                .unwrap()
+                .summarize(None)
+        };
+        assert_eq!(analyze(&migrated).valid_sessions, 1);
+        let changed = BTreeMap::from([("old".into(), 1200)]);
+        let post_change = migrated
+            .health_analyses(&changed, 0, 2000)
+            .unwrap()
+            .remove("old")
+            .unwrap()
+            .summarize(None);
+        assert_eq!(post_change.valid_sessions, 0);
+        assert_eq!(post_change.first_seen, Some(1000));
+        migrated.clear(Some("old")).unwrap();
+        assert_eq!(analyze(&migrated).first_seen, None);
+        assert!(migrated.health_erase_epoch() > 0);
+        assert_eq!(migrated.known_devices().unwrap()[0].id, "old");
+        assert_eq!(migrated.load_preferences().unwrap().unwrap().retention, 30);
+        drop(migrated);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn health_query_streams_a_large_history() {
+        let history = History::open(Path::new(":memory:")).unwrap();
+        let count = 25_000;
+        history.query(&format!(
+            "WITH RECURSIVE cycle(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM cycle WHERE id<{count}),
+             readings_sample(delta,duration,level) AS (VALUES (10,10,82),(30,500,80),(540,500,70),(1050,10,60))
+             INSERT INTO readings (device,name,source,session,at,until,kind,level,charging)
+             SELECT 'big','Prueba','usb',id,id*2000+delta,id*2000+delta+duration,'percent',level,0
+             FROM cycle CROSS JOIN readings_sample")).unwrap();
+        let start = std::time::Instant::now();
+        let result = history
+            .health_analyses(&BTreeMap::from([("big".into(), 0)]), 0, 60_000_000)
+            .unwrap()
+            .remove("big")
+            .unwrap()
+            .summarize(None);
+        println!(
+            "100 000 lecturas SQLite agrupadas: {:.1} ms",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        assert_eq!(result.valid_sessions, count);
+        assert_eq!(result.chart.len(), 12);
+    }
 
     #[test]
     #[ignore = "medición manual, incluye un historial sintético grande"]

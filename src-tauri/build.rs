@@ -10,6 +10,7 @@ fn main() {
             "history_action",
             "export_history_csv",
             "card_history",
+            "battery_health",
             "panel_lifecycle",
         ]),
     ))

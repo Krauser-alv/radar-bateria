@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod battery;
 mod device_catalog;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
@@ -7,6 +8,7 @@ mod domain;
 mod geometry;
 #[cfg_attr(target_os = "linux", path = "linux/headsets.rs")]
 mod headsets;
+mod health_view;
 mod history;
 #[cfg(windows)]
 mod hud;
@@ -94,6 +96,7 @@ struct LowBatteryAlert {
 }
 struct Model {
     dir: PathBuf,
+    health_review: bool,
     settings: Settings,
     revision: u64,
     screens: Vec<Screen>,
@@ -101,6 +104,8 @@ struct Model {
     other: Vec<Device>,
     #[cfg(target_os = "linux")]
     upower_error: Option<devices::ScanError>,
+    #[cfg(target_os = "linux")]
+    internal_batteries: battery::InternalScan,
     known_devices: BTreeMap<String, KnownDevice>,
     low: BTreeSet<String>,
     edit: Option<Instant>,
@@ -125,6 +130,7 @@ struct Model {
 }
 struct Shared {
     model: Mutex<Model>,
+    health_cache: Mutex<Option<health_view::Cached>>,
     refresh: AtomicBool,
     other_updated: AtomicBool,
     scan: AtomicBool,
@@ -344,6 +350,18 @@ impl Model {
             })?;
             self.db_preferences = true;
         }
+        if let Some(db) = self.history.as_mut() {
+            for (id, options) in &s.devices {
+                let previous = self
+                    .settings
+                    .devices
+                    .get(id)
+                    .map_or(0, |old| old.battery.baseline_since());
+                if previous != options.battery.baseline_since() {
+                    db.split_next(id);
+                }
+            }
+        }
         self.settings = s;
         self.revision += 1;
         Ok(())
@@ -475,6 +493,11 @@ pub fn show_panel(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        let review_data = {
+            let model = app.state::<Shared>();
+            let model = model.model.lock().unwrap();
+            model.health_review.then(|| model.dir.join("webview"))
+        };
         let window = app
             .config()
             .app
@@ -486,6 +509,11 @@ pub fn show_panel(app: &AppHandle) {
                 WebviewWindowBuilder::from_config(&app, config).map_err(|e| e.to_string())
             })
             .and_then(|builder| {
+                let builder = if let Some(path) = review_data {
+                    builder.data_directory(path)
+                } else {
+                    builder
+                };
                 builder
                     .title(app_title())
                     .build()
@@ -579,6 +607,7 @@ struct Snapshot {
     message: Option<String>,
     notices: Vec<String>,
     low_battery_alert: Option<LowBatteryAlert>,
+    health_review: bool,
     diagnostic: Diagnostic,
 }
 #[derive(Serialize)]
@@ -647,6 +676,7 @@ fn snapshot(state: State<Shared>) -> Snapshot {
             .as_ref()
             .filter(|(started, _)| started.elapsed() < Duration::from_secs(8))
             .map(|(_, alert)| alert.clone()),
+        health_review: m.health_review,
         diagnostic: Diagnostic {
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
@@ -996,26 +1026,40 @@ fn read_card_histories(app: &AppHandle) -> Result<CardHistories, String> {
 }
 #[tauri::command]
 fn history_action(
+    app: AppHandle,
     state: State<Shared>,
     kind: String,
     device: Option<String>,
 ) -> Result<(), String> {
     let mut m = state.model.lock().unwrap();
-    if kind == "split" && !m.settings.history {
-        return Err("Activa el registro de lecturas para iniciar una sesión nueva.".into());
-    }
-    let db = m.history.as_mut().ok_or("Historial no disponible.")?;
     match kind.as_str() {
-        "clear" => db.clear(device.as_deref()),
-        "split" => {
-            let device = device
-                .as_deref()
-                .ok_or("Elige un dispositivo para registrar el cambio.")?;
-            db.split_next(device);
-            Ok(())
+        "clear" => {
+            m.history
+                .as_mut()
+                .ok_or("Historial no disponible.")?
+                .clear(device.as_deref())?;
+            drop(m);
+            *state.health_cache.lock().unwrap() = None;
         }
-        _ => Err("Acción desconocida.".into()),
+        "split" => {
+            if !m.settings.history || m.history.is_none() {
+                return Err("Activa el registro de lecturas para iniciar una sesión nueva.".into());
+            }
+            let device = device
+                .filter(|id| m.settings.tracks(id) && m.known_devices.contains_key(id))
+                .ok_or("Elige un dispositivo en seguimiento para registrar el cambio.")?;
+            let mut settings = m.settings.clone();
+            let battery = &mut settings.devices.entry(device.clone()).or_default().battery;
+            battery.cells_changed = None;
+            battery.cells_changed_at = Some(now());
+            m.persist(settings)?;
+            m.history.as_mut().unwrap().split_next(&device);
+            drop(m);
+        }
+        _ => return Err("Acción desconocida.".into()),
     }
+    changed(&app);
+    Ok(())
 }
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -1149,10 +1193,15 @@ fn workers(app: &AppHandle) {
                 let mut other = match scan {
                     Ok(scan) => {
                         m.upower_error = scan.error;
+                        m.internal_batteries = battery::InternalScan {
+                            batteries: scan.internal,
+                            incomplete: scan.error.is_some(),
+                        };
                         scan.devices
                     }
                     Err(error) => {
                         m.upower_error = Some(error);
+                        m.internal_batteries.incomplete = true;
                         m.other.clone()
                     }
                 };
@@ -1269,12 +1318,17 @@ fn main() {
             migrate,
             action,
             history_view,
+            health_view::battery_health,
             history_action,
             export_history_csv
         ])
         .setup(move |app| {
             let portable = std::env::args().any(|argument| argument == "--portable");
-            let dir = if portable {
+            let health_review =
+                tauri::is_dev() && std::env::args().any(|arg| arg == "--health-review");
+            let dir = if health_review {
+                std::env::current_exe()?.with_file_name("Volt-health-review")
+            } else if portable {
                 let executable = std::env::current_exe()?;
                 executable.with_file_name("Volt-data")
             } else if tauri::is_dev() {
@@ -1284,6 +1338,13 @@ fn main() {
             };
             std::fs::create_dir_all(&dir)?;
             let (mut settings, mut message) = storage::load(&dir);
+            if health_review
+                && !dir.join("settings.json").exists()
+                && !dir.join("history.sqlite3").exists()
+            {
+                // Populate the isolated review with devices that respond to the normal scan.
+                settings.tracked = None;
+            }
             let history = History::open(&dir.join("history.sqlite3"))
                 .map_err(|e| {
                     message = Some(format!("Historial: {e}"));
@@ -1331,6 +1392,7 @@ fn main() {
             }
             let model = Model {
                 dir,
+                health_review,
                 settings,
                 revision: 0,
                 screens: native::screens(app.handle()),
@@ -1338,6 +1400,8 @@ fn main() {
                 other: Vec::new(),
                 #[cfg(target_os = "linux")]
                 upower_error: None,
+                #[cfg(target_os = "linux")]
+                internal_batteries: battery::InternalScan::default(),
                 known_devices,
                 low: BTreeSet::new(),
                 edit: None,
@@ -1362,6 +1426,7 @@ fn main() {
             };
             app.manage(Shared {
                 model: Mutex::new(model),
+                health_cache: Mutex::new(None),
                 refresh: AtomicBool::new(true),
                 other_updated: AtomicBool::new(false),
                 scan: AtomicBool::new(false),

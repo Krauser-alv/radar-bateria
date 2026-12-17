@@ -1,3 +1,4 @@
+use crate::battery::{ChargeState, InternalReading};
 pub use crate::device_catalog::{category, samples};
 use crate::domain::{Device, Level};
 use gio::glib::{variant::ObjectPath, Variant};
@@ -29,6 +30,7 @@ impl ScanError {
 #[derive(Default)]
 pub struct Scan {
     pub devices: Vec<Device>,
+    pub internal: Vec<InternalReading>,
     pub error: Option<ScanError>,
 }
 
@@ -103,12 +105,60 @@ fn scan<'a>(
     let mut result = Scan::default();
     for path in paths {
         match properties(path) {
-            Ok(Some(props)) => result.devices.extend(reading(path, &props, at, bluetooth)),
+            Ok(Some(props)) => {
+                result.internal.extend(internal_reading(path, &props, at));
+                result.devices.extend(reading(path, &props, at, bluetooth));
+            }
             Ok(None) => {}
             Err(()) => result.error = Some(ScanError::Partial),
         }
     }
     result
+}
+
+fn internal_reading(path: &str, props: &Properties, at: u64) -> Option<InternalReading> {
+    if props.get("Type")?.get::<u32>()? != 2
+        || !props.get("PowerSupply")?.get::<bool>()?
+        || !props.get("IsPresent")?.get::<bool>()?
+    {
+        return None;
+    }
+    let value = |name| props.get(name).and_then(Variant::get::<f64>);
+    let design_mwh = value("EnergyFullDesign").map(|wh| wh * 1000.0);
+    let full_mwh = value("EnergyFull").map(|wh| wh * 1000.0);
+    let charge = value("Percentage")
+        .filter(|value| (0.0..=100.0).contains(value))
+        .or_else(|| {
+            let full = full_mwh.filter(|value| *value > 0.0)?;
+            let percent = value("Energy")? * 100_000.0 / full;
+            (0.0..=100.0).contains(&percent).then_some(percent)
+        });
+    let state = match props.get("State").and_then(Variant::get::<u32>) {
+        Some(1) => ChargeState::Charging,
+        Some(2) => ChargeState::Discharging,
+        Some(4) => ChargeState::Full,
+        Some(5) => ChargeState::Connected,
+        _ => ChargeState::Unknown,
+    };
+    Some(InternalReading {
+        id: format!("upower:{path}"),
+        charge,
+        design_mwh,
+        full_mwh,
+        state,
+        cycles: props
+            .get("ChargeCycles")
+            .and_then(Variant::get::<i32>)
+            .and_then(|n| u32::try_from(n).ok()),
+        time_to_empty: props
+            .get("TimeToEmpty")
+            .and_then(Variant::get::<i64>)
+            .and_then(|n| u64::try_from(n).ok()),
+        at: props
+            .get("UpdateTime")
+            .and_then(Variant::get::<u64>)
+            .filter(|n| *n > 0 && *n <= at),
+    })
 }
 
 pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) -> Option<Device> {
@@ -220,6 +270,44 @@ mod tests {
             reading(path, &props, 42, true).unwrap().level,
             Level::Tier(1)
         );
+    }
+
+    #[test]
+    fn system_batteries_use_milliwatt_hours_and_hide_stale_live_values() {
+        let mut props = Properties::from([
+            ("Type".into(), 2u32.into()),
+            ("PowerSupply".into(), true.into()),
+            ("IsPresent".into(), true.into()),
+            ("EnergyFullDesign".into(), 60.0f64.into()),
+            ("EnergyFull".into(), 55.2f64.into()),
+            ("Energy".into(), 46.92f64.into()),
+            ("ChargeCycles".into(), 186i32.into()),
+            ("State".into(), 2u32.into()),
+            ("UpdateTime".into(), 1000u64.into()),
+            ("TimeToEmpty".into(), 3600i64.into()),
+        ]);
+        let scan = scan(["/bat0", "/bat1"], 1100, true, |_| Ok(Some(props.clone())));
+        assert_eq!(scan.internal.len(), 2);
+        assert_ne!(scan.internal[0].id, scan.internal[1].id);
+        let report = scan.internal[0]
+            .clone()
+            .health(1100, 75, Default::default());
+        assert!(report.stale);
+        assert!(report.charge.is_none());
+        assert!(report.runtime_minutes.is_none());
+        assert_eq!(report.health, Some(92.0));
+        assert_eq!(report.cycles, Some(186));
+        props.insert("PowerSupply".into(), false.into());
+        assert!(internal_reading("/peripheral", &props, 1000).is_none());
+        props.insert("PowerSupply".into(), true.into());
+        props.insert("ChargeCycles".into(), (-1i32).into());
+        let fresh =
+            internal_reading("/bat0", &props, 1001)
+                .unwrap()
+                .health(1001, 75, Default::default());
+        assert_eq!(fresh.charge.unwrap().round(), 85.0);
+        assert_eq!(fresh.runtime_minutes, Some(60));
+        assert!(fresh.cycles.is_none());
     }
 
     #[test]

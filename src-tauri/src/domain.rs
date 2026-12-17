@@ -59,6 +59,8 @@ pub struct DeviceOptions {
     pub threshold: Option<u8>,
     pub hidden: bool,
     pub stale_days: Option<u8>,
+    #[serde(skip_serializing_if = "crate::battery::Metadata::is_default")]
+    pub battery: crate::battery::Metadata,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -345,6 +347,7 @@ impl Settings {
                     && (d.icon.is_empty() || category(&d.icon))
                     && d.threshold.is_none_or(|n| n <= 100)
                     && d.stale_days.is_none_or(|n| n <= 14)
+                    && d.battery.valid(crate::now())
             })
             && (1..=14).contains(&self.stale_days)
             && (2..=60).contains(&self.poll_secs)

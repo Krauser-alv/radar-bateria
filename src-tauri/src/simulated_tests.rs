@@ -21,6 +21,7 @@ fn model() -> Model {
     };
     Model {
         dir: PathBuf::new(),
+        health_review: false,
         settings,
         revision: 0,
         screens: vec![Screen {
@@ -35,6 +36,8 @@ fn model() -> Model {
         other: Vec::new(),
         #[cfg(target_os = "linux")]
         upower_error: None,
+        #[cfg(target_os = "linux")]
+        internal_batteries: crate::battery::InternalScan::default(),
         known_devices: BTreeMap::new(),
         low: BTreeSet::new(),
         edit: None,
