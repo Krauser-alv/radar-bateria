@@ -1,26 +1,26 @@
 <script setup>
-import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
 import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Bluetooth,Plus,RefreshCw,Settings2,X} from 'lucide-vue-next'
 import DeviceIcon from './DeviceIcon.vue'
-import History from './History.vue'
-import SetupCalibration from './SetupCalibration.vue'
 import DevicesView from './DevicesView.vue'
-import SettingsView from './SettingsView.vue'
 import WindowBar from './WindowBar.vue'
 import {clone,defaults,levelText,selected,sources} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
 const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
+const History=defineAsyncComponent(()=>import('./History.vue'))
+const SettingsView=defineAsyncComponent(()=>import('./SettingsView.vue'))
+const SetupCalibration=defineAsyncComponent(()=>import('./SetupCalibration.vue'))
 const native=isTauri()
 const nav=[['devices','Dispositivos',BatteryMedium],['discover','Añadir dispositivo',Plus],['health','Salud de batería',Activity],['settings','Ajustes',Settings2]]
 const page=ref('devices')
 const settings=ref(defaults())
-const snapshot=ref({devices:[],known_devices:[],inventory:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
+const snapshot=shallowRef({devices:[],known_devices:[],inventory:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
 const ready=ref(!native),error=ref(''),notice=ref(''),searchPending=ref(false)
 const placementKey=ref('group'),historyRevision=ref(0),shortcutDraft=ref(settings.value.shortcut)
-const cardHistory=ref(null), readingAges=ref({}), setup=ref(null), diagnostic=ref(false)
+const cardHistory=shallowRef(null), readingAges=ref({}), setup=ref(null), diagnostic=ref(false)
 const historyDevice=ref(''),historyDays=ref(30),loadingCardHistory=ref(false)
 const batteryToast=ref(null)
 const healthDevice=ref(''),healthExamples=ref(false)
@@ -209,8 +209,8 @@ async function action(kind,value=null){
       if(kind!=='quit' && !await save()) return
       await invoke('action',{kind,value})
       if(kind!=='quit') await sync()
-    } else if(kind==='demo') snapshot.value.demo=Number(value)
-    else if(kind==='edit' || kind==='stop_edit') snapshot.value.editing=kind==='edit'
+    } else if(kind==='demo') snapshot.value={...snapshot.value,demo:Number(value)}
+    else if(kind==='edit' || kind==='stop_edit') snapshot.value={...snapshot.value,editing:kind==='edit'}
     else if(kind==='preview_low_battery') showBatteryToast({name:'Dispositivo de prueba',level:{percent:Math.min(profile.value.threshold,10)},preview:true})
     return true
   }catch(e){report(e)}
@@ -269,7 +269,10 @@ async function addDevice(device,configuration=null){
     settings.value.calibrated_devices[device.id]={name:device.name,category:device.category,...configuration}
   }
   if(await save()) {
-    if(!native && typeof configuration==='number') snapshot.value.devices.push({...settings.value.manual_devices[device.id],id:device.id,source:'manual',level:{percent:configuration}})
+    if(!native && typeof configuration==='number'){
+      const manual={...settings.value.manual_devices[device.id],id:device.id,source:'manual',level:{percent:configuration}}
+      snapshot.value={...snapshot.value,devices:[...snapshot.value.devices,manual]}
+    }
     page.value='devices'
     if(configuration && typeof configuration==='object') void search()
   }

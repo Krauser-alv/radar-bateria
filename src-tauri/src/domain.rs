@@ -373,6 +373,15 @@ impl Settings {
             .is_none_or(|tracked| tracked.contains(id))
     }
 
+    #[cfg(windows)]
+    pub fn tracks_automatic_devices(&self) -> bool {
+        self.tracked.as_ref().is_none_or(|tracked| {
+            tracked
+                .iter()
+                .any(|id| !self.manual_devices.contains_key(id))
+        })
+    }
+
     pub fn active_shortcut(&self) -> &str {
         if self.shortcut_enabled {
             &self.shortcut
@@ -477,6 +486,29 @@ pub fn is_low(d: &Device, p: &Profile, options: Option<&DeviceOptions>, was_low:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn tray_keeps_monitoring_hardware_and_legacy_tracking() {
+        let mut settings = Settings::default();
+        assert!(!settings.tracks_automatic_devices());
+        let id = "manual:test".to_string();
+        settings.tracked = Some(BTreeSet::from([id.clone()]));
+        settings.manual_devices.insert(
+            id,
+            ManualDevice {
+                name: "Prueba".into(),
+                category: "other".into(),
+                percent: 50,
+                at: 1,
+            },
+        );
+        assert!(!settings.tracks_automatic_devices());
+        settings.tracked.as_mut().unwrap().insert("xinput:0".into());
+        assert!(settings.tracks_automatic_devices());
+        settings.tracked = None;
+        assert!(settings.tracks_automatic_devices());
+    }
+
     #[test]
     fn active_selector_is_independent_of_overlay_preference() {
         let mut s = Settings::default();

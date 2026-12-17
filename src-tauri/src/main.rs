@@ -491,6 +491,17 @@ pub fn show_panel(app: &AppHandle) {
     if state.opening_panel.swap(true, Ordering::AcqRel) {
         return;
     }
+    #[cfg(windows)]
+    if !state
+        .model
+        .lock()
+        .unwrap()
+        .settings
+        .tracks_automatic_devices()
+    {
+        state.refresh.store(true, Ordering::Relaxed);
+        state.scan.store(true, Ordering::Relaxed);
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let review_data = {
@@ -1151,6 +1162,16 @@ fn tick(app: &AppHandle) {
     #[cfg(windows)]
     draw(app);
 }
+#[cfg(windows)]
+fn needs_hardware_scan(app: &AppHandle, state: &Shared, model: &Model) -> bool {
+    // Tracked hardware keeps its existing cadence in the tray. A panel or a pending
+    // discovery still needs to see devices that have yet to be added.
+    model.settings.tracks_automatic_devices()
+        || model.search_requested != model.search_completed
+        || state.opening_panel.load(Ordering::Acquire)
+        || app.get_webview_window("main").is_some()
+}
+
 fn workers(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1161,6 +1182,14 @@ fn workers(app: &AppHandle) {
             if requested || due <= Instant::now() {
                 let (bluetooth, request, inventory, calibrated, migrate) = {
                     let mut model = state.model.lock().unwrap();
+                    #[cfg(windows)]
+                    if !needs_hardware_scan(&handle, &state, &model) {
+                        due =
+                            Instant::now() + Duration::from_secs(model.settings.poll_devices_secs);
+                        drop(model);
+                        std::thread::sleep(Duration::from_millis(500));
+                        continue;
+                    }
                     (
                         model.settings.bluetooth,
                         model.search_requested,
@@ -1258,7 +1287,14 @@ fn workers(app: &AppHandle) {
             let mut publish = fullscreen != m.fullscreen;
             m.fullscreen = fullscreen;
             if scan {
-                m.pads = devices::xinput(now());
+                #[cfg(windows)]
+                if needs_hardware_scan(&handle, &state, &m) {
+                    m.pads = devices::xinput(now());
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    m.pads = devices::xinput(now());
+                }
                 due = instant
                     + Duration::from_secs(if m.pads.is_empty() {
                         m.settings.poll_secs.max(10)
