@@ -166,6 +166,8 @@ pub struct History {
     seq: i64,
     cleaned: u64,
     health_revision: u64,
+    health_versions: BTreeMap<String, u64>,
+    health_version_floor: u64,
     health_erase_epoch: u64,
 }
 // The desktop state owns the connection and serializes all access with a mutex.
@@ -225,6 +227,8 @@ impl History {
             seq: 0,
             cleaned: 0,
             health_revision: 0,
+            health_versions: BTreeMap::new(),
+            health_version_floor: 0,
             health_erase_epoch: 0,
         };
         if code != 0 {
@@ -304,7 +308,6 @@ impl History {
                 now.saturating_sub(u64::from(retention) * 86400)
             ))?;
             self.cleaned = now;
-            self.health_revision += 1;
         }
         let present: BTreeSet<_> = devices
             .iter()
@@ -356,7 +359,7 @@ impl History {
                 level,
                 u8::from(d.charging)
             ))?;
-            self.health_revision += 1;
+            self.mark_health_change(&d.id);
             self.active.insert(
                 d.id.clone(),
                 Active {
@@ -389,10 +392,40 @@ impl History {
                 self.reset_sessions();
             }
         }
-        self.health_revision += 1;
+        if let Some(id) = id {
+            self.mark_health_change(id);
+        } else {
+            self.health_revision += 1;
+            self.health_versions.clear();
+            self.health_version_floor = self.health_revision;
+        }
         self.health_erase_epoch = self.health_revision;
         Ok(())
     }
+
+    fn mark_health_change(&mut self, id: &str) {
+        self.health_revision += 1;
+        if let Some(version) = self.health_versions.get_mut(id) {
+            *version = self.health_revision;
+            return;
+        }
+        // Settings limit the simultaneous tracked devices to 256. Discard older
+        // revision keys on churn, invalidating their cached entries via the floor.
+        if self.health_versions.len() == 256 {
+            self.health_versions.clear();
+            self.health_version_floor = self.health_revision;
+        }
+        self.health_versions
+            .insert(id.to_owned(), self.health_revision);
+    }
+
+    pub fn health_device_revision(&self, id: &str) -> u64 {
+        self.health_versions
+            .get(id)
+            .copied()
+            .unwrap_or(self.health_version_floor)
+    }
+
     pub fn health_revision(&self) -> u64 {
         self.health_revision
     }
@@ -827,6 +860,36 @@ mod tests {
         assert_eq!(migrated.load_preferences().unwrap().unwrap().retention, 30);
         drop(migrated);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn health_versions_change_only_for_relevant_new_rows_and_erasure() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let sample = |id: &str, at, level| Device {
+            id: id.into(),
+            name: id.into(),
+            category: "other".into(),
+            source: "usb".into(),
+            connection: "usb".into(),
+            level: Level::Percent(level),
+            charging: false,
+            at,
+        };
+        db.record(&[sample("a", 4000, 76)], 4000, 90).unwrap();
+        let initial = db.health_device_revision("a");
+        db.record(&[sample("a", 4030, 76), sample("b", 4030, 80)], 4030, 90)
+            .unwrap();
+        assert_eq!(db.health_device_revision("a"), initial);
+        let other = db.health_device_revision("b");
+        db.record(&[sample("a", 4060, 73), sample("b", 4030, 80)], 4060, 90)
+            .unwrap();
+        assert!(db.health_device_revision("a") > initial);
+        assert_eq!(db.health_device_revision("b"), other);
+        db.clear(Some("a")).unwrap();
+        assert_eq!(db.health_erase_epoch(), db.health_device_revision("a"));
+        assert_eq!(db.health_device_revision("b"), other);
+        db.clear(None).unwrap();
+        assert!(db.health_device_revision("b") > other);
     }
 
     #[test]

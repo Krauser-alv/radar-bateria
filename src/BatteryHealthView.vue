@@ -8,6 +8,7 @@ import './battery-health.css'
 
 const props=defineProps({native:Boolean,visible:Boolean,examples:Boolean,device:String,prefs:Function,revision:Number})
 const emit=defineEmits(['examples','option'])
+const showExamples=import.meta.env.DEV
 const view=ref(null), loading=ref(false), error=ref('')
 let request=0, timer
 
@@ -47,7 +48,7 @@ onUnmounted(()=>{request++;clearInterval(timer)})
       <RefreshCw :size="16" aria-hidden="true"/>
     </button>
   </header>
-  <div v-if="native" class="health-toolbar">
+  <div v-if="native && showExamples" class="health-toolbar">
     <Segmented :options="[[false,'Mis dispositivos'],[true,'Ejemplos simulados']]" :model-value="examples"
       label="Origen de las lecturas" @update:model-value="emit('examples',$event)"/>
     <span v-if="examples" class="muted">Datos de demostración</span>

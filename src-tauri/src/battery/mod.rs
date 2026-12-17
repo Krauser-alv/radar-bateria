@@ -235,7 +235,9 @@ impl Peripheral {
         match self.trends.direction {
             Direction::Down => {
                 self.recommendations.push("decline");
-                if self.trends.confidence == Confidence::High
+                if self.trends.tier
+                    && self.trends.ordinal_band.is_none()
+                    && self.trends.confidence == Confidence::High
                     && self
                         .trends
                         .change_percent
@@ -299,6 +301,34 @@ mod tests {
         };
         assert_eq!(metadata.baseline_since(), 951900000);
         assert!(!metadata.valid(951890000));
+    }
+
+    #[test]
+    fn strong_partial_trend_does_not_suggest_replacing_cells() {
+        let trend = trends::Summary {
+            direction: trends::Direction::Down,
+            confidence: trends::Confidence::High,
+            change_percent: Some(-40.0),
+            estimated_total_minutes: Some(120),
+            ..Default::default()
+        };
+        let mut reading = Peripheral {
+            id: "test".into(),
+            name: "Prueba".into(),
+            category: "other".into(),
+            charge: Level::Percent(55),
+            charging: false,
+            stale: false,
+            manual: false,
+            metadata: Metadata {
+                power: PowerSource::Alkaline,
+                ..Default::default()
+            },
+            trends: trend,
+            recommendations: Vec::new(),
+        };
+        reading.recommend();
+        assert_eq!(reading.recommendations, ["decline"]);
     }
 
     #[test]

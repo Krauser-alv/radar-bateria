@@ -11,6 +11,7 @@ const emit=defineEmits(['metadata'])
 const opened=ref(props.initiallyOpen)
 const metadata=computed(()=>props.options ?? props.entry.metadata)
 const trends=computed(()=>props.entry.trends)
+const ordinalBand=computed(()=>trends.value?.ordinal_band?.map(tier=>levelText({tier}).toLowerCase()).join(' a '))
 const chart=computed(()=>{
   const values=trends.value?.chart
   if(!values || values.length<2) return ''
@@ -74,9 +75,13 @@ const powerOptions={
         <span class="health-caption">{{entry.stale?'Lectura antigua':condition[entry.condition] || 'Capacidad sin verificar'}}</span>
       </template>
       <template v-else>
-        <span class="health-metric"><span>Autonomía habitual</span><strong>{{duration(trends.typical_minutes)}}</strong></span>
-        <span class="health-caption" v-if="trends.tier">Tramo de nivel medio a crítico</span>
-        <span class="health-caption" v-else-if="trends.typical_minutes!=null">Tramo de 80 % a 60 %</span>
+        <span class="health-metric">
+          <span>{{trends.estimated_total_minutes!=null?'Autonomía total estimada':ordinalBand?'Duración del tramo observado':'Duración del tramo de referencia'}}</span>
+          <strong>{{duration(trends.estimated_total_minutes ?? trends.ordinal_minutes ?? trends.observed_segment_minutes)}}</strong>
+        </span>
+        <span class="health-caption" v-if="trends.estimated_total_minutes!=null">Extrapolación de 100 % a 0 %</span>
+        <span class="health-caption" v-else-if="ordinalBand">Tramo de nivel {{ordinalBand}}</span>
+        <span class="health-caption" v-else-if="trends.observed_segment_minutes!=null">{{trends.tier?'Tramo de nivel medio a crítico':'Tramo de 80 % a 60 %'}}</span>
         <span class="health-caption" v-else>{{confidence[trends.confidence]}}</span>
         <span v-if="trends.change_percent!=null" class="health-caption"
           :data-direction="trends.direction">{{direction[trends.direction]}} · {{trends.change_percent>0?'+':''}}{{number.format(trends.change_percent)}} %</span>
@@ -95,20 +100,23 @@ const powerOptions={
       <template v-else>
         <dl class="health-rows">
           <div><dt>{{entry.manual?'Carga registrada':'Carga actual'}}</dt><dd>{{entry.charge==='unknown'?'Sin lectura':levelText(entry.charge)}}{{entry.charging?' · Cargando':''}}</dd></div>
-          <div v-if="trends.baseline_minutes!=null"><dt>Autonomía inicial</dt><dd>{{duration(trends.baseline_minutes)}}</dd></div>
-          <div v-if="trends.recent_minutes!=null"><dt>Autonomía reciente</dt><dd>{{duration(trends.recent_minutes)}}</dd></div>
-          <div><dt>Descarga observada</dt><dd>{{duration(Math.round(trends.observed_seconds/60))}}</dd></div>
+          <div v-if="trends.estimated_total_minutes!=null && trends.observed_segment_minutes!=null"><dt>Tramo observado de 80 % a 60 %</dt><dd>{{duration(trends.observed_segment_minutes)}}</dd></div>
+          <div v-if="trends.baseline_minutes!=null"><dt>{{trends.rate_band?'Estimación total inicial':'Tramo inicial'}}</dt><dd>{{duration(trends.baseline_minutes)}}</dd></div>
+          <div v-if="trends.recent_minutes!=null"><dt>{{trends.rate_band?'Estimación total reciente':'Tramo reciente'}}</dt><dd>{{duration(trends.recent_minutes)}}</dd></div>
+          <div v-if="trends.rate_per_hour!=null"><dt>Tasa de descarga observada</dt><dd>{{number.format(trends.rate_per_hour)}} puntos porcentuales/h</dd></div>
+          <div><dt>Descarga observada acumulada</dt><dd>{{duration(Math.round(trends.observed_seconds/60))}}</dd></div>
           <div><dt>Sesiones comparables</dt><dd>{{number.format(trends.valid_sessions)}}</dd></div>
           <div><dt>Confianza</dt><dd>{{confidence[trends.confidence]}}</dd></div>
           <div v-if="trends.last_full"><dt>Última carga completa detectada</dt><dd>{{day(trends.last_full)}}</dd></div>
         </dl>
         <figure v-if="chart" class="health-chart">
-          <figcaption>Tendencia de autonomía</figcaption>
-          <svg viewBox="0 0 200 34" preserveAspectRatio="none" role="img" :aria-label="'Duración de las últimas sesiones en minutos: '+trends.chart.join(', ')">
+          <figcaption>{{trends.rate_band?'Tendencia de autonomía total estimada':'Tendencia del tramo observado'}}</figcaption>
+          <svg viewBox="0 0 200 34" preserveAspectRatio="none" role="img" :aria-label="'Resultados por sesión en minutos: '+trends.chart.join(', ')">
             <polyline :points="chart"/>
           </svg>
         </figure>
-        <p v-if="trends.valid_sessions" class="health-caption">Tiempo de descarga con lecturas continuas en el tramo indicado.</p>
+        <p v-if="trends.rate_band" class="health-caption">Estimación a partir de descensos observados entre {{trends.rate_band[0]}} % y {{trends.rate_band[1]}} %.</p>
+        <p v-if="trends.valid_sessions" class="health-caption">El acumulado suma los intervalos aceptados de descarga. El periférico puede estar en reposo mientras sigue informando lecturas.</p>
       </template>
       <dl v-if="metadata.installed || metadata.cells_changed || metadata.cells_changed_at || trends?.first_seen" class="health-rows">
         <div v-if="metadata.installed"><dt>Antigüedad desde la instalación</dt><dd>{{age(metadata.installed)}}</dd></div>
