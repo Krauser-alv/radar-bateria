@@ -320,7 +320,13 @@ impl Analysis {
             }
             // Work only inside a common charge band per device and source. A segment
             // needs several separate drops. At most one sample per session enters each band.
-            let start = crossing(previous, &row, top);
+            // Count plateaus already inside the band. A plateau above the band
+            // ends before the interpolated entry and contributes no in-band time.
+            let start = if top == previous.level {
+                previous.at
+            } else {
+                crossing(previous, &row, top)
+            };
             let end = crossing(previous, &row, bottom);
             rate.current.points += top - bottom;
             rate.current.steps += 1;
@@ -416,10 +422,10 @@ impl Analysis {
 }
 
 fn crossing(previous: Previous, row: &Reading<'_>, level: u8) -> u64 {
-    // The exact-level case uses the actual timestamp. For a skipped level, interpolate
-    // only inside a continuous interval with a bounded drop and plateau.
-    previous.at
-        + (row.at - previous.at) * u64::from(previous.level - level)
+    // The old level was still observed at `until`. The change can only have
+    // occurred between the last old reading and the first new one.
+    previous.until
+        + (row.at - previous.until) * u64::from(previous.level - level)
             / u64::from(previous.level - row.level)
 }
 
@@ -548,9 +554,100 @@ mod tests {
         }
         let summary = analysis.summarize(None);
         assert_eq!(summary.reference_sessions, 1);
-        // Whole session is 40 min. The interpolated 20-point span is about 31 min.
-        assert_eq!(summary.observed_segment_minutes, Some(31));
+        // 80% is crossed at 694 s and 60% at 2495 s, after their respective plateaus.
+        assert_eq!(summary.observed_seconds, 1801);
+        assert_eq!(summary.observed_segment_minutes, Some(30));
         assert!(summary.estimated_total_minutes.is_none());
+    }
+
+    #[test]
+    fn crossing_is_bounded_by_the_last_old_and_first_new_reading() {
+        for (at, until, next_at, expected) in [
+            (0, 1200, 1230, 1215),
+            (100, 110, 140, 125),
+            (100, 140, 140, 140),
+        ] {
+            let old = Previous {
+                session: 1,
+                at,
+                until,
+                level: 81,
+                charging: false,
+            };
+            let new = percent(1, next_at, next_at, 79);
+            assert_eq!(crossing(old, &new, 80), expected);
+            assert_eq!(crossing(old, &new, 79), next_at);
+        }
+    }
+
+    #[test]
+    fn exact_reference_levels_include_only_plateaus_after_entry() {
+        let mut analysis = Analysis::default();
+        for row in [
+            percent(1, 0, 1170, 82),
+            percent(1, 1200, 1770, 80),
+            percent(1, 1800, 2370, 70),
+            percent(1, 2400, 2700, 60),
+        ] {
+            analysis.read(row, 0, 10_000);
+        }
+        let summary = analysis.summarize(None);
+        assert_eq!(summary.reference_sessions, 1);
+        assert_eq!(summary.observed_seconds, 1200);
+        assert_eq!(summary.observed_segment_minutes, Some(20));
+    }
+
+    #[test]
+    fn clipped_band_rates_preserve_valid_plateaus_and_match_the_total_estimate() {
+        for (levels, band, seconds) in [
+            (vec![92, 88, 78, 68, 58, 48], (90, 50), 1329),
+            (vec![57, 53, 43, 33, 23, 19], (55, 20), 1327),
+            (vec![90, 80, 70, 60, 50], (90, 50), 1320),
+        ] {
+            let mut analysis = Analysis::default();
+            for id in 0..3 {
+                for (index, &level) in levels.iter().enumerate() {
+                    let at = id as u64 * 3000 + index as u64 * 330;
+                    analysis.read(percent(id, at, at + 300, level), 0, 12_000);
+                }
+            }
+            let summary = analysis.summarize(None);
+            let points = u64::from(band.0 - band.1);
+            let total = seconds * 100 / points;
+            assert_eq!(summary.rate_band, Some(band));
+            assert_eq!(summary.valid_sessions, 3);
+            assert_eq!(summary.observed_seconds, 3 * seconds);
+            assert_eq!(summary.estimated_total_minutes, Some(minutes(total as f64)));
+            assert_eq!(summary.rate_per_hour, Some(360_000.0 / total as f64));
+            assert!(
+                (summary.rate_per_hour.unwrap() * seconds as f64 / 3600.0 - points as f64).abs()
+                    < 0.02
+            );
+        }
+    }
+
+    #[test]
+    fn reference_restarts_after_a_long_plateau_or_reconnection() {
+        let mut analysis = Analysis::default();
+        for row in [
+            percent(1, 0, 30, 81),
+            percent(1, 60, 1900, 79),
+            percent(1, 1930, 1990, 69),
+            percent(1, 2020, 2050, 59),
+            percent(2, 3000, 3030, 81),
+            percent(2, 3060, 3090, 79),
+            percent(3, 3120, 3150, 69),
+            percent(3, 3180, 3210, 59),
+            percent(4, 5000, 5030, 81),
+            percent(4, 5060, 5600, 79),
+            percent(4, 5630, 6170, 69),
+            percent(4, 6200, 6230, 59),
+        ] {
+            analysis.read(row, 0, 10_000);
+        }
+        let summary = analysis.summarize(None);
+        assert_eq!(summary.reference_sessions, 1);
+        assert_eq!(summary.observed_seconds, 1152);
     }
 
     #[test]

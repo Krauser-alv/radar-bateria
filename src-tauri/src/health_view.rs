@@ -72,6 +72,39 @@ pub struct Cached {
     entries: BTreeMap<String, Entry>,
 }
 
+impl Cached {
+    fn refresh(
+        &mut self,
+        query: &Query,
+        now: u64,
+        load: impl FnOnce(
+            &BTreeMap<String, u64>,
+            u64,
+        ) -> Result<BTreeMap<String, trends::Analysis>, String>,
+    ) -> Result<(), String> {
+        self.entries.retain(|id, _| query.devices.contains_key(id));
+        let missing: BTreeMap<_, _> = query
+            .devices
+            .iter()
+            .filter(|(id, version)| {
+                self.entries
+                    .get(*id)
+                    .is_none_or(|entry| !entry.current(**version, now))
+            })
+            .map(|(id, version)| (id.clone(), version.after))
+            .collect();
+        if !missing.is_empty() {
+            let analyses = load(&missing, query.cutoff(now))?;
+            self.entries
+                .extend(analyses.into_iter().map(|(id, analysis)| {
+                    let entry = Entry::new(query.devices[&id], analysis);
+                    (id, entry)
+                }));
+        }
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub async fn battery_health(app: AppHandle, examples: bool) -> Result<View, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -230,30 +263,9 @@ fn summarize(
 ) -> Result<Vec<Peripheral>, String> {
     let mut cache = state.health_cache.lock().unwrap();
     let cached = cache.get_or_insert_with(Cached::default);
-    cached
-        .entries
-        .retain(|id, _| query.devices.contains_key(id));
-    let missing: BTreeMap<_, _> = query
-        .devices
-        .iter()
-        .filter(|(id, version)| {
-            cached
-                .entries
-                .get(*id)
-                .is_none_or(|entry| !entry.current(**version, now))
-        })
-        .map(|(id, version)| (id.clone(), version.after))
-        .collect();
-    if !missing.is_empty() {
-        let reader = History::open_reader(path)?;
-        let analyses = reader.health_analyses(&missing, query.cutoff(now), now)?;
-        cached
-            .entries
-            .extend(analyses.into_iter().map(|(id, analysis)| {
-                let entry = Entry::new(query.devices[&id], analysis);
-                (id, entry)
-            }));
-    }
+    cached.refresh(&query, now, |missing, cutoff| {
+        History::open_reader(path)?.health_analyses(missing, cutoff, now)
+    })?;
     // A read overlapping erasure must not return the previous snapshot to the panel.
     let current_erase_epoch = state
         .model
@@ -412,6 +424,51 @@ fn example(now: u64) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_queries_only_devices_whose_history_changed() {
+        let version = Version {
+            changed: 4,
+            after: 0,
+            days: 7,
+        };
+        let mut query = Query {
+            revision: 4,
+            days: 7,
+            devices: BTreeMap::from([("a".into(), version), ("b".into(), version)]),
+        };
+        let mut cached = Cached::default();
+        let fake_load = |missing: &BTreeMap<String, u64>| {
+            Ok(missing
+                .keys()
+                .map(|id| (id.clone(), trends::Analysis::default()))
+                .collect())
+        };
+        cached
+            .refresh(&query, 1000, |missing, _| {
+                assert_eq!(missing.len(), 2);
+                fake_load(missing)
+            })
+            .unwrap();
+        cached
+            .refresh(&query, 1180, |_, _| {
+                panic!("unchanged device sent to SQLite")
+            })
+            .unwrap();
+        query.revision = 5;
+        query.devices.get_mut("a").unwrap().changed = 5;
+        cached
+            .refresh(&query, 1240, |missing, _| {
+                assert_eq!(missing, &BTreeMap::from([("a".into(), 0)]));
+                fake_load(missing)
+            })
+            .unwrap();
+        cached
+            .refresh(&query, 1600, |_, _| {
+                panic!("unchanged device sent to SQLite")
+            })
+            .unwrap();
+    }
 
     #[test]
     fn cache_reuses_unchanged_observations_and_expires_at_retention_boundary() {
