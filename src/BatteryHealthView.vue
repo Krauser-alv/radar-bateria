@@ -6,14 +6,16 @@ import BatteryHealthCard from './BatteryHealthCard.vue'
 import Segmented from './Segmented.vue'
 import './battery-health.css'
 
-const props=defineProps({native:Boolean,visible:Boolean,examples:Boolean,device:String,prefs:Function,revision:Number})
+const props=defineProps({native:Boolean,visible:Boolean,examples:Boolean,device:String,prefs:Function,revision:Number,powerRevision:Number})
 const emit=defineEmits(['examples','option'])
 const showExamples=import.meta.env.DEV
 const view=ref(null), loading=ref(false), error=ref('')
-let request=0, timer
+let request=0, timer, queued=false
 
 async function reload(reset=false){
-  if(!props.native || !props.visible || loading.value && !reset) return
+  if(!props.native || !props.visible) return
+  if(loading.value && !reset){queued=true;return}
+  queued=false
   if(reset) view.value=null
   const id=++request
   loading.value=true
@@ -24,12 +26,16 @@ async function reload(reset=false){
   } catch (cause) {
     if(id===request) error.value=String(cause?.message || cause)
   } finally {
-    if(id===request) loading.value=false
+    if(id===request){
+      loading.value=false
+      if(queued) void reload()
+    }
   }
 }
 
 watch([()=>props.examples,()=>props.visible],([,visible])=>{
   request++
+  queued=false
   loading.value=false
   clearInterval(timer)
   if(visible && props.native){
@@ -37,7 +43,7 @@ watch([()=>props.examples,()=>props.visible],([,visible])=>{
     timer=setInterval(reload,60000)
   }
 },{immediate:true})
-watch(()=>props.revision,()=>{if(!props.examples) void reload()})
+watch([()=>props.revision,()=>props.powerRevision],()=>{if(!props.examples) void reload()})
 onUnmounted(()=>{request++;clearInterval(timer)})
 </script>
 

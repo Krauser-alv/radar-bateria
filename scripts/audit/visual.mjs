@@ -51,7 +51,7 @@ async function retry(fn, ms = 12000) {
     } catch (error) { last = error }
     await pause(200)
   } while (Date.now() < end)
-  throw last ?? Error('La vista esperada no apareció')
+  throw last ?? Error('La vista esperada no apareció después de ' + ms + ' ms')
 }
 
 async function webdriver(method, path, payload) {
@@ -76,7 +76,7 @@ async function nativeDriver() {
   })
   const base = '/session/' + session.sessionId
   return {
-    execute: script => webdriver('POST', base + '/execute/sync', { script: 'return (' + script + ')' }),
+    execute: script => webdriver('POST', base + '/execute/sync', { script: 'return (' + script + ')', args: [] }),
     screenshot: () => webdriver('GET', base + '/screenshot'),
     size: () => webdriver('POST', base + '/window/rect', { x: 0, y: 0, width: +width, height: +height }),
     close: () => webdriver('DELETE', base),
@@ -135,7 +135,9 @@ await mkdir(directory, { recursive: true })
 const metrics = { engine, capabilities: view.capabilities, pages: {} }
 const selected = name => 'document.querySelector(".shell").dataset.view === ' + JSON.stringify(name)
 const execute = body => view.execute('(() => {' + body + '})()')
-const wait = condition => retry(() => view.execute(condition))
+const wait = condition => retry(() => view.execute(condition)).catch(error => {
+  throw Error(condition + ' · ' + error.message, { cause: error })
+})
 const click = (selector, title) => execute(
   'const nodes = [...document.querySelectorAll(' + JSON.stringify(selector) + ')]; const target = nodes.find(el => '
   + (title ? 'el.textContent.trim() === ' + JSON.stringify(title) : 'true') + '); if (!target) return false; target.click(); return true;'
@@ -196,6 +198,17 @@ try {
     await navigate('Salud de batería', 'health')
     dbus('Change', 'double:66', 'uint32:0')
     await wait('document.querySelector("#health-internal")?.parentElement.textContent.includes("66 %")')
+    execFileSync('dbus-send', [
+      '--session', '--print-reply', '--dest=org.freedesktop.login1', '/org/freedesktop/login1',
+      'dev.krauser.volt.Audit.Sleep', 'boolean:true',
+    ])
+    await wait('!document.querySelector("#health-internal")?.parentElement.textContent.includes("Carga del sistema")')
+    execFileSync('dbus-send', [
+      '--session', '--print-reply', '--dest=org.freedesktop.login1', '/org/freedesktop/login1',
+      'dev.krauser.volt.Audit.Sleep', 'boolean:false',
+    ])
+    dbus('Change', 'double:65', 'uint32:0')
+    await wait('document.querySelector("#health-internal")?.parentElement.textContent.includes("65 %")')
     dbus('Remove')
     await wait('document.querySelector("#health-internal")?.parentElement.textContent.includes("Batería principal")')
     dbus('Available', 'boolean:false')

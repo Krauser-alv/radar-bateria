@@ -38,6 +38,7 @@ fn model() -> Model {
         upower_error: None,
         internal_batteries: crate::battery::InternalScan::default(),
         power_since: 0,
+        power_revision: 0,
         known_devices: BTreeMap::new(),
         low: BTreeSet::new(),
         edit: None,

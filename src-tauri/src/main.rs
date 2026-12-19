@@ -106,6 +106,7 @@ struct Model {
     upower_error: Option<devices::ScanError>,
     internal_batteries: battery::InternalScan,
     power_since: u64,
+    power_revision: u64,
     known_devices: BTreeMap<String, KnownDevice>,
     low: BTreeSet<String>,
     edit: Option<Instant>,
@@ -165,6 +166,7 @@ impl Model {
     }
     fn reset_power(&mut self, at: u64) {
         self.power_since = at;
+        self.power_revision += 1;
         for battery in &mut self.internal_batteries.batteries {
             battery.at = None;
             if let Some(history) = &mut self.history {
@@ -196,7 +198,11 @@ impl Model {
         if let Some(system) = &mut scan.system {
             system.at = system.at.filter(|updated| *updated >= self.power_since);
         }
-        let changed = self.internal_batteries != scan;
+        let freshness = self.settings.poll_devices_secs + 45;
+        let changed = !self.internal_batteries.same_display(&scan, at, freshness);
+        if changed {
+            self.power_revision += 1;
+        }
         self.internal_batteries = scan;
         let current: Vec<_> = self.internal_devices(at).collect();
         for device in &current {
@@ -676,6 +682,7 @@ struct Snapshot {
     devices: Vec<Device>,
     internal_devices: Vec<Device>,
     internal_devices_shown: bool,
+    power_revision: u64,
     known_devices: Vec<KnownDevice>,
     inventory: Vec<headsets::DiscoveredHid>,
     overlay_devices: Vec<String>,
@@ -740,6 +747,7 @@ fn snapshot(state: State<Shared>) -> Snapshot {
             .internal_devices(time)
             .filter(|device| m.settings.shows_internal(&device.id))
             .collect(),
+        power_revision: m.power_revision,
         internal_devices_shown: m.settings.show_internal_batteries.unwrap_or_else(|| {
             m.known_devices.values().any(|device| {
                 device.category == "internal"
@@ -1629,6 +1637,7 @@ fn main() {
                 upower_error: None,
                 internal_batteries: battery::InternalScan::default(),
                 power_since: 0,
+                power_revision: 0,
                 known_devices,
                 low: BTreeSet::new(),
                 edit: None,

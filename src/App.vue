@@ -339,7 +339,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
       </template>
 
       <BatteryHealthView v-else-if="page==='health'" :native="native" :visible="panelVisible && ready"
-        :examples="healthExamples" :device="healthDevice" :prefs="prefs" :revision="snapshot.revision"
+        :examples="healthExamples" :device="healthDevice" :prefs="prefs" :revision="snapshot.revision" :power-revision="snapshot.power_revision"
         @examples="healthExamples=$event" @option="deviceOption"/>
 
       <template v-else-if="page==='history'">

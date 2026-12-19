@@ -132,6 +132,21 @@ pub struct InternalScan {
 }
 
 impl InternalScan {
+    pub fn same_display(&self, other: &Self, now: u64, freshness: u64) -> bool {
+        self.incomplete == other.incomplete
+            && self.system_percent(now, freshness) == other.system_percent(now, freshness)
+            && self.batteries.len() == other.batteries.len()
+            && self.batteries.iter().zip(&other.batteries).all(|(a, b)| {
+                // A timestamp-only confirmation can renew stale data, but does not
+                // invalidate a view that already displays the same current reading.
+                let mut a = a.clone();
+                let mut b = b.clone();
+                a.at = fresh(a.at, now, freshness).then_some(1);
+                b.at = fresh(b.at, now, freshness).then_some(1);
+                a == b
+            })
+    }
+
     pub fn system_percent(&self, now: u64, freshness: u64) -> Option<u8> {
         let system = self.system.as_ref()?;
         system.current(now, freshness).or_else(|| {
