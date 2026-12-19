@@ -36,8 +36,8 @@ fn model() -> Model {
         other: Vec::new(),
         #[cfg(target_os = "linux")]
         upower_error: None,
-        #[cfg(target_os = "linux")]
         internal_batteries: crate::battery::InternalScan::default(),
+        power_since: 0,
         known_devices: BTreeMap::new(),
         low: BTreeSet::new(),
         edit: None,
@@ -281,4 +281,86 @@ fn sixty_independent_device_cycles_keep_catalog_and_history_consistent() {
     assert_eq!(db.known_devices().unwrap().len(), 2);
     assert_eq!(db.view(Some(HEADSET), 0).unwrap().points.len(), 60);
     assert_eq!(db.view(Some(MOUSE), 0).unwrap().points.len(), 60);
+}
+
+#[test]
+fn internal_visibility_preserves_existing_explicit_selection() {
+    let id = "upower:/org/freedesktop/UPower/devices/battery_BAT0";
+    let mut settings = Settings::default();
+    assert!(!settings.shows_internal(id));
+    settings.tracked.as_mut().unwrap().insert(id.into());
+    assert!(settings.shows_internal(id));
+    settings.show_internal_batteries = Some(false);
+    assert!(!settings.shows_internal(id));
+    assert!(settings.tracks(id));
+    settings.show_internal_batteries = Some(true);
+    assert!(settings.shows_internal("internal:second"));
+}
+
+#[test]
+fn internal_power_history_survives_sleep_removal_and_upower_failure() {
+    use crate::battery::{ChargeState, InternalReading, InternalScan};
+
+    let mut m = model();
+    let id = "upower:/org/freedesktop/UPower/devices/battery_BAT0";
+    m.settings.tracked.as_mut().unwrap().insert(id.into());
+    m.known_devices.insert(
+        id.into(),
+        KnownDevice {
+            id: id.into(),
+            name: "Batería del portátil".into(),
+            category: "other".into(),
+        },
+    );
+    let sample = |at, charge| InternalScan {
+        batteries: vec![InternalReading {
+            id: id.into(),
+            charge: Some(charge),
+            design_mwh: Some(50_000.0),
+            full_mwh: Some(37_500.0),
+            cycles: Some(300),
+            state: ChargeState::Discharging,
+            time_to_empty: Some(3600),
+            at: Some(at),
+        }],
+        ..InternalScan::default()
+    };
+    m.update_power(sample(START, 80.0), START);
+    m.apply_readings(START);
+    assert_eq!(m.known_devices[id].category, "internal");
+    assert_eq!(m.known_devices[id].name, "Batería del portátil");
+    assert!(m.readings().is_empty());
+    assert!(m.low.is_empty());
+    let t = START + 20;
+    m.update_power(sample(t, 80.0), t);
+    m.apply_readings(t);
+    let history = || vec![(id.to_owned(), String::from("Batería del portátil"), START)];
+    assert_eq!(
+        m.history.as_ref().unwrap().latest_devices().unwrap(),
+        history()
+    );
+    m.reset_power(t + 1);
+    m.update_power(sample(t, 80.0), t + 2);
+    assert_eq!(
+        m.internal_devices(t + 2).next().unwrap().level,
+        Level::Unknown
+    );
+    m.update_power(
+        InternalScan {
+            incomplete: true,
+            ..InternalScan::default()
+        },
+        t + 3,
+    );
+    assert_eq!(m.internal_batteries.batteries.len(), 1);
+    m.update_power(sample(t + 4, 78.0), t + 4);
+    m.apply_readings(t + 4);
+    m.update_power(InternalScan::default(), t + 5);
+    m.apply_readings(t + 5);
+    assert!(m.internal_batteries.batteries.is_empty());
+    assert!(m.settings.shows_internal(id));
+    assert_eq!(
+        m.history.as_ref().unwrap().latest_devices().unwrap()[0].2,
+        t + 4
+    );
 }

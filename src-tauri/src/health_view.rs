@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager};
 #[derive(Serialize)]
 pub struct View {
     batteries: Vec<InternalHealth>,
+    system_charge: Option<u8>,
     peripherals: Vec<Peripheral>,
     incomplete: bool,
     history_enabled: bool,
@@ -127,16 +128,24 @@ pub async fn battery_health(app: AppHandle, examples: bool) -> Result<View, Stri
 
 fn read(app: &AppHandle) -> Result<View, String> {
     let state = app.state::<Shared>();
-    #[cfg(windows)]
-    let internal = crate::battery::windows::scan();
-    #[cfg(target_os = "linux")]
-    let internal = state.model.lock().unwrap().internal_batteries.clone();
     let now = crate::now();
-    let (batteries, peers, path, query, history_enabled, history_available) = {
+    let (
+        batteries,
+        system_charge,
+        incomplete,
+        peers,
+        path,
+        query,
+        history_enabled,
+        history_available,
+    ) = {
         let model = state.model.lock().unwrap();
+        let internal = &model.internal_batteries;
+        let system_charge = internal.system_percent(now, model.settings.poll_devices_secs + 45);
         let batteries: Vec<_> = internal
             .batteries
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|reading| {
                 let metadata = model
                     .settings
@@ -173,7 +182,7 @@ fn read(app: &AppHandle) -> Result<View, String> {
                 let options = model.settings.devices.get(&known.id);
                 if !model.settings.tracks(&known.id)
                     || options.is_some_and(|option| option.hidden)
-                    || batteries.iter().any(|battery| battery.id == known.id)
+                    || known.category == "internal"
                 {
                     return None;
                 }
@@ -228,6 +237,8 @@ fn read(app: &AppHandle) -> Result<View, String> {
         };
         (
             batteries,
+            system_charge,
+            internal.incomplete,
             peers,
             model.dir.join("history.sqlite3"),
             query,
@@ -248,7 +259,8 @@ fn read(app: &AppHandle) -> Result<View, String> {
     Ok(View {
         batteries,
         peripherals,
-        incomplete: internal.incomplete,
+        system_charge,
+        incomplete,
         history_enabled,
         history_available,
     })
@@ -414,6 +426,7 @@ fn example(now: u64) -> View {
     .collect();
     View {
         batteries,
+        system_charge: Some(68),
         peripherals,
         incomplete: false,
         history_enabled: true,

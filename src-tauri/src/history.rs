@@ -334,6 +334,14 @@ impl History {
                     && d.level.score() <= a.sample.level.score()
             });
             if let Some(a) = continuous.filter(|a| a.sample.level == d.level) {
+                if d.source == "internal" {
+                    // System battery history records changes. OS estimates provide internal
+                    // runtime, so periodic confirmation of the same percent needs no SQL write.
+                    let a = self.active.get_mut(&d.id).unwrap();
+                    a.seen = d.at;
+                    a.sample.at = d.at;
+                    continue;
+                }
                 self.query(&format!(
                     "UPDATE readings SET until={} WHERE id={}",
                     d.at, a.row

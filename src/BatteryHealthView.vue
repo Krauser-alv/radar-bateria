@@ -62,8 +62,9 @@ onUnmounted(()=>{request++;clearInterval(timer)})
     <p v-else-if="!view.history_enabled && view.peripherals.length" class="feedback" role="status">Activa el registro de lecturas en Ajustes para recopilar nuevas sesiones.</p>
     <section v-if="view.batteries.length" class="health-group" aria-labelledby="health-internal">
       <h2 id="health-internal">Baterías internas</h2>
+      <p v-if="view.system_charge != null" class="muted">Carga del sistema · {{view.system_charge}} %</p>
       <div class="health-grid">
-        <BatteryHealthCard v-for="(battery,index) in view.batteries" :key="battery.id" :entry="battery" internal
+        <BatteryHealthCard v-for="(battery,index) in view.batteries" :key="battery.id" :entry="battery" :initially-open="battery.id===device" internal
           :name="examples ? ['Batería en buen estado','Batería con desgaste'][index] : view.batteries.length===1 ? 'Batería principal' : 'Batería '+(index+1)"
           :editable="!examples" :options="prefs(battery.id).battery" @metadata="emit('option',battery.id,'battery',$event)"/>
       </div>

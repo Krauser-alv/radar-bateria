@@ -265,8 +265,10 @@ unsafe extern "system" fn events(
             crate::stop_edit(app);
         }
         return 0;
-    } else if msg == WM_POWERBROADCAST && matches!(w, 4 | 7 | 18) {
+    } else if msg == WM_POWERBROADCAST && matches!(w, 7 | 18) {
         crate::resume(app);
+    } else if msg == WM_POWERBROADCAST && w == 10 {
+        crate::refresh_internal_power(app);
     } else if matches!(msg, WM_DISPLAYCHANGE | WM_SETTINGCHANGE) {
         crate::screen_change(app);
     }

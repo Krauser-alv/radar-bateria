@@ -1,0 +1,54 @@
+name: Auditoría nativa de Salud de batería
+
+on:
+  push:
+    branches: [feature/battery-health]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Pruebas de Windows y Vue
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+  webkitgtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Instalar herramientas de auditoría
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libsqlite3-dev webkit2gtk-driver dbus-x11 xvfb openbox python3-dbus python3-gi
+          npm ci
+          cargo install tauri-driver --locked --version 2.0.6
+      - name: Compilar la aplicación de desarrollo
+        run: cargo build --locked --no-default-features --manifest-path src-tauri/Cargo.toml
+      - name: Capturar la ventana nativa y probar UPower
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' dbus-run-session -- bash scripts/audit/visual-linux.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-webkitgtk-x11
+          path: audit-screenshots/
+          retention-days: 7
+          if-no-files-found: ignore

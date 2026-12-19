@@ -43,7 +43,8 @@ const shownDevices=computed(()=>{
   for(const device of snapshot.value.devices){
     devices.set(device.id,receiverOnly(device)?{...device,offline:true}:device)
   }
-  return [...devices.values()].filter(d=>tracked(d.id) && !settings.value.devices[d.id]?.hidden).sort((a,b)=>settings.value.manual_order
+  for(const device of snapshot.value.internal_devices??[]) devices.set(device.id,device)
+  return [...devices.values()].filter(d=>(d.category==='internal' || tracked(d.id)) && !settings.value.devices[d.id]?.hidden).sort((a,b)=>settings.value.manual_order
     ? (rank.get(a.id)??256)-(rank.get(b.id)??256) : Number(!!a.offline)-Number(!!b.offline) || score(a)-score(b))
 })
 const visibleReadings=computed(()=>page.value==='devices' && panelVisible.value

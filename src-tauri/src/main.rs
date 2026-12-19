@@ -104,8 +104,8 @@ struct Model {
     other: Vec<Device>,
     #[cfg(target_os = "linux")]
     upower_error: Option<devices::ScanError>,
-    #[cfg(target_os = "linux")]
     internal_batteries: battery::InternalScan,
+    power_since: u64,
     known_devices: BTreeMap<String, KnownDevice>,
     low: BTreeSet<String>,
     edit: Option<Instant>,
@@ -133,6 +133,8 @@ struct Shared {
     health_cache: Mutex<Option<health_view::Cached>>,
     refresh: AtomicBool,
     other_updated: AtomicBool,
+    #[cfg(windows)]
+    power_update: AtomicBool,
     scan: AtomicBool,
     opening_panel: AtomicBool,
     #[cfg(windows)]
@@ -147,6 +149,60 @@ impl Model {
     }
     fn readings(&self) -> Vec<Device> {
         devices::merge(self.pads.clone(), &self.other)
+    }
+    fn internal_devices(&self, at: u64) -> impl Iterator<Item = Device> + '_ {
+        self.internal_batteries
+            .batteries
+            .iter()
+            .enumerate()
+            .map(move |(slot, reading)| {
+                let mut device = reading.device(slot, at, self.settings.poll_devices_secs + 45);
+                if let Some(known) = self.known_devices.get(&device.id) {
+                    device.name.clone_from(&known.name);
+                }
+                device
+            })
+    }
+    fn reset_power(&mut self, at: u64) {
+        self.power_since = at;
+        for battery in &mut self.internal_batteries.batteries {
+            battery.at = None;
+            if let Some(history) = &mut self.history {
+                history.split_next(&battery.id);
+            }
+        }
+        self.internal_batteries.system = None;
+    }
+    fn update_power(&mut self, scan: battery::InternalScan, at: u64) -> bool {
+        let mut scan = scan;
+        if scan.incomplete {
+            // Keep catalog/history intact if the service goes away. Only keep stale
+            // display data until a successful enumeration confirms removal.
+            for previous in &self.internal_batteries.batteries {
+                if !scan
+                    .batteries
+                    .iter()
+                    .any(|reading| reading.id == previous.id)
+                {
+                    let mut previous = previous.clone();
+                    previous.at = None;
+                    scan.batteries.push(previous);
+                }
+            }
+        }
+        for reading in &mut scan.batteries {
+            reading.at = reading.at.filter(|updated| *updated >= self.power_since);
+        }
+        if let Some(system) = &mut scan.system {
+            system.at = system.at.filter(|updated| *updated >= self.power_since);
+        }
+        let changed = self.internal_batteries != scan;
+        self.internal_batteries = scan;
+        let current: Vec<_> = self.internal_devices(at).collect();
+        for device in &current {
+            self.remember_device(device.into());
+        }
+        changed
     }
     fn remember_devices(&mut self, readings: &[Device]) {
         for device in readings {
@@ -174,6 +230,10 @@ impl Model {
             let devices: Vec<_> = readings
                 .into_iter()
                 .filter(|d| self.settings.tracks(&d.id) && domain::recent(d, &self.settings, at))
+                .chain(
+                    self.internal_devices(at)
+                        .filter(|device| device.level.valid()),
+                )
                 .collect();
             if let Some(db) = self.history.as_mut() {
                 if let Err(error) = db.record(&devices, at, self.settings.retention) {
@@ -568,6 +628,13 @@ pub fn stop_edit(app: &AppHandle) {
     native::escape(&app.state::<native::Host>(), false);
     changed(app);
 }
+#[cfg(windows)]
+pub fn refresh_internal_power(app: &AppHandle) {
+    app.state::<Shared>()
+        .power_update
+        .store(true, Ordering::Relaxed);
+}
+
 pub fn resume(app: &AppHandle) {
     {
         let state = app.state::<Shared>();
@@ -575,6 +642,9 @@ pub fn resume(app: &AppHandle) {
         m.pads.clear();
         m.other.clear();
         m.low.clear();
+        m.reset_power(now());
+        #[cfg(windows)]
+        state.power_update.store(true, Ordering::Relaxed);
         if let Some(h) = m.history.as_mut() {
             h.reset_sessions();
         }
@@ -604,6 +674,8 @@ struct Snapshot {
     settings: Settings,
     revision: u64,
     devices: Vec<Device>,
+    internal_devices: Vec<Device>,
+    internal_devices_shown: bool,
     known_devices: Vec<KnownDevice>,
     inventory: Vec<headsets::DiscoveredHid>,
     overlay_devices: Vec<String>,
@@ -664,10 +736,31 @@ fn snapshot(state: State<Shared>) -> Snapshot {
         settings: m.settings.clone(),
         revision: m.revision,
         devices,
+        internal_devices: m
+            .internal_devices(time)
+            .filter(|device| m.settings.shows_internal(&device.id))
+            .collect(),
+        internal_devices_shown: m.settings.show_internal_batteries.unwrap_or_else(|| {
+            m.known_devices.values().any(|device| {
+                device.category == "internal"
+                    && m.settings.shows_internal(&device.id)
+                    && !m
+                        .settings
+                        .devices
+                        .get(&device.id)
+                        .is_some_and(|options| options.hidden)
+            })
+        }),
         known_devices: m
             .known_devices
             .values()
-            .filter(|device| m.settings.tracks(&device.id))
+            .filter(|device| {
+                if device.category == "internal" {
+                    m.settings.shows_internal(&device.id)
+                } else {
+                    m.settings.tracks(&device.id)
+                }
+            })
             .cloned()
             .collect(),
         inventory: m.inventory.clone(),
@@ -998,7 +1091,18 @@ fn read_card_histories(app: &AppHandle) -> Result<CardHistories, String> {
             .take(24)
             .collect();
         let series = db.active_card_series(&devices);
-        (m.settings.tracked.clone(), devices, series)
+        let mut tracked = m.settings.tracked.clone();
+        if let Some(ids) = &mut tracked {
+            ids.extend(
+                m.known_devices
+                    .values()
+                    .filter(|device| {
+                        device.category == "internal" && m.settings.shows_internal(&device.id)
+                    })
+                    .map(|device| device.id.clone()),
+            );
+        }
+        (tracked, devices, series)
     };
     let last_readings = reader
         .latest_devices()?
@@ -1177,7 +1281,80 @@ fn workers(app: &AppHandle) {
     std::thread::spawn(move || {
         let state = handle.state::<Shared>();
         let mut due = Instant::now();
+        #[cfg(windows)]
+        let mut power_due = due;
+        #[cfg(target_os = "linux")]
+        let mut power_watch = devices::PowerWatch::connect();
+        #[cfg(target_os = "linux")]
+        let mut sleeping = false;
         loop {
+            #[cfg(windows)]
+            if state.power_update.swap(false, Ordering::Relaxed) || Instant::now() >= power_due {
+                let power = battery::windows::scan();
+                let mut model = state.model.lock().unwrap();
+                if model.update_power(power, now()) {
+                    state.other_updated.store(true, Ordering::Relaxed);
+                }
+                power_due = Instant::now() + Duration::from_secs(model.settings.poll_devices_secs);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(watch) = &power_watch {
+                use devices::PowerEvent;
+                let event = watch.pending();
+                if let Some(PowerEvent::Sleep(suspend)) = event {
+                    sleeping = suspend;
+                    state.model.lock().unwrap().reset_power(now());
+                    state.other_updated.store(true, Ordering::Relaxed);
+                }
+                if !sleeping && Instant::now() < due {
+                    let result = match event {
+                        Some(PowerEvent::Update) => Some(watch.update(now())),
+                        Some(PowerEvent::Topology | PowerEvent::Sleep(false)) => {
+                            Some(devices::power(now()))
+                        }
+                        _ => None,
+                    };
+                    if let Some(result) = result {
+                        let mut model = state.model.lock().unwrap();
+                        let changed = match result {
+                            Ok(power) => {
+                                if matches!(
+                                    event,
+                                    Some(PowerEvent::Topology | PowerEvent::Sleep(false))
+                                ) {
+                                    watch.paths(&power);
+                                }
+                                let recovered = matches!(
+                                    model.upower_error,
+                                    Some(devices::ScanError::Bus | devices::ScanError::Enumerate)
+                                );
+                                if recovered && !power.incomplete {
+                                    model.upower_error = None;
+                                }
+                                model.update_power(power, now()) || recovered
+                            }
+                            Err(error) => {
+                                let new_error = model.upower_error != Some(error);
+                                model.upower_error = Some(error);
+                                model.update_power(
+                                    battery::InternalScan {
+                                        incomplete: true,
+                                        ..battery::InternalScan::default()
+                                    },
+                                    now(),
+                                ) || new_error
+                            }
+                        };
+                        if changed {
+                            state.other_updated.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+                if sleeping {
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
+            }
             let requested = state.scan.swap(false, Ordering::Relaxed);
             if requested || due <= Instant::now() {
                 let (bluetooth, request, inventory, calibrated, migrate) = {
@@ -1222,15 +1399,24 @@ fn workers(app: &AppHandle) {
                 let mut other = match scan {
                     Ok(scan) => {
                         m.upower_error = scan.error;
-                        m.internal_batteries = battery::InternalScan {
-                            batteries: scan.internal,
-                            incomplete: scan.error.is_some(),
-                        };
+                        if power_watch.is_none() {
+                            power_watch = devices::PowerWatch::connect();
+                        }
+                        if let Some(watch) = &power_watch {
+                            watch.paths(&scan.internal);
+                        }
+                        m.update_power(scan.internal, at);
                         scan.devices
                     }
                     Err(error) => {
                         m.upower_error = Some(error);
-                        m.internal_batteries.incomplete = true;
+                        m.update_power(
+                            battery::InternalScan {
+                                incomplete: true,
+                                ..battery::InternalScan::default()
+                            },
+                            at,
+                        );
                         m.other.clone()
                     }
                 };
@@ -1257,7 +1443,12 @@ fn workers(app: &AppHandle) {
                     tracked.extend(m.settings.devices.keys().cloned());
                     if let Some(db) = &m.history {
                         if let Ok(previous) = db.latest_devices() {
-                            tracked.extend(previous.into_iter().map(|(id, _, _)| id));
+                            tracked.extend(previous.into_iter().filter_map(|(id, _, _)| {
+                                (!m.known_devices
+                                    .get(&id)
+                                    .is_some_and(|known| known.category == "internal"))
+                                .then_some(id)
+                            }));
                         }
                     }
                     let mut migrated = m.settings.clone();
@@ -1436,8 +1627,8 @@ fn main() {
                 other: Vec::new(),
                 #[cfg(target_os = "linux")]
                 upower_error: None,
-                #[cfg(target_os = "linux")]
                 internal_batteries: battery::InternalScan::default(),
+                power_since: 0,
                 known_devices,
                 low: BTreeSet::new(),
                 edit: None,
@@ -1465,6 +1656,8 @@ fn main() {
                 health_cache: Mutex::new(None),
                 refresh: AtomicBool::new(true),
                 other_updated: AtomicBool::new(false),
+                #[cfg(windows)]
+                power_update: AtomicBool::new(false),
                 scan: AtomicBool::new(false),
                 opening_panel: AtomicBool::new(false),
                 #[cfg(windows)]

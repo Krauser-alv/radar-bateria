@@ -1,4 +1,4 @@
-use super::{ChargeState, InternalReading, InternalScan};
+use super::{ChargeState, InternalReading, InternalScan, SystemCharge};
 use std::{
     mem::size_of,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -16,7 +16,43 @@ use windows_sys::Win32::{
     System::{Power::*, IO::DeviceIoControl},
 };
 
+fn system_status() -> Option<SYSTEM_POWER_STATUS> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    (unsafe { GetSystemPowerStatus(&mut status) } != 0 && status.BatteryFlag != 255)
+        .then_some(status)
+}
+
+fn system_reading(status: SYSTEM_POWER_STATUS, at: u64) -> Option<SystemCharge> {
+    let percent = status.BatteryLifePercent;
+    if status.BatteryFlag & 128 != 0 || percent > 100 {
+        return None;
+    }
+    let state = if status.BatteryFlag & 8 != 0 {
+        ChargeState::Charging
+    } else {
+        match status.ACLineStatus {
+            0 => ChargeState::Discharging,
+            1 if percent == 100 => ChargeState::Full,
+            1 => ChargeState::Connected,
+            _ => ChargeState::Unknown,
+        }
+    };
+    Some(SystemCharge {
+        percent: f64::from(percent),
+        state,
+        at: Some(at),
+    })
+}
+
 pub fn scan() -> InternalScan {
+    let system = system_status();
+    // This fast system call also avoids opening battery class handles on desktops.
+    if system
+        .as_ref()
+        .is_some_and(|status| status.BatteryFlag & 128 != 0)
+    {
+        return InternalScan::default();
+    }
     let Some(paths) = battery_paths() else {
         return InternalScan {
             incomplete: true,
@@ -37,6 +73,10 @@ pub fn scan() -> InternalScan {
     result
         .batteries
         .sort_by(|left, right| left.id.cmp(&right.id));
+    // Ignore system-status UPS readings when the battery class has no internal pack.
+    if !result.batteries.is_empty() {
+        result.system = system.and_then(|status| system_reading(status, crate::now()));
+    }
     result
 }
 

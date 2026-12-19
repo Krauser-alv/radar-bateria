@@ -251,6 +251,7 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     pub devices: BTreeMap<String, DeviceOptions>,
     pub tracked: Option<BTreeSet<String>>,
+    pub show_internal_batteries: Option<bool>,
     pub manual_devices: BTreeMap<String, ManualDevice>,
     pub calibrated_devices: BTreeMap<String, HidCalibration>,
     pub shortcut: String,
@@ -287,6 +288,7 @@ impl Default for Settings {
             }],
             devices: BTreeMap::new(),
             tracked: Some(BTreeSet::new()),
+            show_internal_batteries: None,
             manual_devices: BTreeMap::new(),
             calibrated_devices: BTreeMap::new(),
             shortcut: "Ctrl+Alt+B".into(),
@@ -313,6 +315,13 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub fn shows_internal(&self, id: &str) -> bool {
+        self.show_internal_batteries.unwrap_or_else(|| {
+            self.tracked.as_ref().is_some_and(|ids| ids.contains(id))
+                || self.tracked.is_none() && self.devices.contains_key(id)
+        })
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let entries: BTreeSet<_> = self.profiles.iter().map(|p| p.id.as_str()).collect();
         let valid = self.version == 4

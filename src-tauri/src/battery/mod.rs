@@ -110,13 +110,47 @@ pub enum ChargeState {
     Connected,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemCharge {
+    pub percent: f64,
+    pub state: ChargeState,
+    pub at: Option<u64>,
+}
+
+impl SystemCharge {
+    pub fn current(&self, now: u64, freshness: u64) -> Option<u8> {
+        (fresh(self.at, now, freshness) && (0.0..=100.0).contains(&self.percent))
+            .then(|| self.percent.round() as u8)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct InternalScan {
     pub batteries: Vec<InternalReading>,
+    pub system: Option<SystemCharge>,
     pub incomplete: bool,
 }
 
-#[derive(Clone, Debug)]
+impl InternalScan {
+    pub fn system_percent(&self, now: u64, freshness: u64) -> Option<u8> {
+        let system = self.system.as_ref()?;
+        system.current(now, freshness).or_else(|| {
+            // Some UPower versions only timestamp changes to the composite.
+            // Confirm it using all current pack readings without retimestamping it.
+            (!self.incomplete
+                && !self.batteries.is_empty()
+                && self.batteries.iter().all(|b| fresh(b.at, now, freshness))
+                && (0.0..=100.0).contains(&system.percent))
+            .then(|| system.percent.round() as u8)
+        })
+    }
+}
+
+fn fresh(at: Option<u64>, now: u64, freshness: u64) -> bool {
+    at.is_some_and(|at| at > 0 && at <= now && now - at <= freshness)
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct InternalReading {
     pub id: String,
     pub charge: Option<f64>,
@@ -146,6 +180,23 @@ pub struct InternalHealth {
 }
 
 impl InternalReading {
+    pub fn device(&self, slot: usize, now: u64, freshness: u64) -> crate::domain::Device {
+        let level = self
+            .charge
+            .filter(|p| (0.0..=100.0).contains(p) && fresh(self.at, now, freshness))
+            .map_or(Level::Unknown, |p| Level::Percent(p.round() as u8));
+        crate::domain::Device {
+            id: self.id.clone(),
+            name: format!("Batería interna {}", slot + 1),
+            category: "internal".into(),
+            source: "internal".into(),
+            connection: "system".into(),
+            level,
+            charging: self.state == ChargeState::Charging,
+            at: self.at.unwrap_or_default(),
+        }
+    }
+
     pub fn health(self, now: u64, freshness: u64, metadata: Metadata) -> InternalHealth {
         let design_mwh = capacity(self.design_mwh);
         let full_mwh = capacity(self.full_mwh);
@@ -154,9 +205,7 @@ impl InternalReading {
             .zip(full_mwh)
             .map(|(design, full)| full / design * 100.0)
             .filter(|value| *value > 0.0 && *value <= 150.0);
-        let stale = self
-            .at
-            .is_none_or(|at| at == 0 || at > now || now - at > freshness);
+        let stale = !fresh(self.at, now, freshness);
         let condition = health.map(|value| match value {
             n if n >= 90.0 => "good",
             n if n >= 80.0 => "moderate",

@@ -52,10 +52,10 @@ function duration(minutes){
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
         </span>
-        <small>{{device.charging?'Cargando':device.source==='manual'?'Lectura manual':readingAge}}</small>
+        <small>{{device.charging?'Cargando':device.source==='manual'?'Lectura manual':device.source==='internal' && device.level==='unknown'?'Sin lectura reciente':readingAge}}</small>
       </div>
       <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeWidth+'%'}"></span></div>
-      <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual'" class="device-runtime" :class="{'has-runtime':runtime}"
+      <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
         :title="runtime && (runtime.recent?'Estimación según la descarga reciente':'Estimación según varios ciclos de descarga')">
         <Clock3 :size="14" aria-hidden="true"/>
         <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">Hasta {{runtime.target==='Crítica'?'nivel crítico':'el '+runtime.target}}</small></div>
