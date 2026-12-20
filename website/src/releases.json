@@ -1,0 +1,231 @@
+{
+  "stable": "1.1.0",
+  "versions": [
+    {
+      "version": "1.1.0",
+      "title": "Radar de Batería 1.1.0 · Salud y autonomía",
+      "url": "https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.1.0",
+      "date": "2026-12-20T05:07:47Z",
+      "preview": false,
+      "notes": [
+        {
+          "kind": "heading",
+          "text": "Salud y autonomía"
+        },
+        {
+          "kind": "bullet",
+          "text": "Consulta la batería interna del equipo por separado de los periféricos. Cuando el sistema informa la capacidad actual a carga completa y la de diseño, Radar puede estimar el desgaste."
+        },
+        {
+          "kind": "bullet",
+          "text": "Revisa la autonomía estimada, el tramo observado y la tendencia de descarga. En mandos XInput se comparan los tiempos entre niveles. Las estimaciones dependen del historial disponible y del uso."
+        },
+        {
+          "kind": "bullet",
+          "text": "En Linux se aprovechan los cambios de UPower para actualizar la carga del equipo. También se ajustaron la tipografía y el selector de iconos."
+        },
+        {
+          "kind": "heading",
+          "text": "Descargas"
+        },
+        {
+          "kind": "paragraph",
+          "text": "Windows 10 y 11 x64 · Ejecuta el instalador Setup.exe. Se requiere WebView2. Para usar el portátil, extrae Portable.zip o ejecuta Portable.exe en una carpeta escribible y abre Radar de Batería.exe. Para actualizar desde 1.0.0, cierra Radar, respalda app/Volt-data y extrae los archivos en la carpeta que contiene el lanzador. El instalador utiliza otra ubicación."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Linux x86-64 experimental · DEB para Debian y Ubuntu, RPM para Fedora o AppImage con permiso de ejecución. Requiere UPower para leer las baterías. La compatibilidad con equipos y periféricos físicos puede variar. El indicador flotante y XInput siguen siendo exclusivos de Windows."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Las sumas SHA-256 están en SHA256SUMS.txt (instalador de Windows), SHA256SUMS-Portable.txt (portátiles) y SHA256SUMS-Linux.txt (Linux)."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Créditos y licencia de Battery Hub · Licencias de terceros"
+        }
+      ],
+      "assets": [
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "appimage",
+          "file": "Radar-de-Bateria-1.1.0-Linux-x86_64.AppImage",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.AppImage",
+          "bytes": 81979896,
+          "sha256": "0b14250e1947d0d233bb4fa7cffaaeeebf0ab5aa2faf74d6337f6ba5be72a77f"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "deb",
+          "file": "Radar-de-Bateria-1.1.0-Linux-x86_64.deb",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.deb",
+          "bytes": 3507674,
+          "sha256": "3ba1e7efd2c83cc7582fdbc16b658a838956dbe1d810194a785e87835693ace0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "rpm",
+          "file": "Radar-de-Bateria-1.1.0-Linux-x86_64.rpm",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.rpm",
+          "bytes": 3513653,
+          "sha256": "874216ff59d216cbd521431d5d377737162fbd9b21c094f99d2edd86b657874f"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-exe",
+          "file": "Radar-de-Bateria-1.1.0-Windows-x64-Portable.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.exe",
+          "bytes": 6108906,
+          "sha256": "2216eeb86cfdcb0a32deb622aa5f79bc19ee25502f260f7045bed7da750ce0af"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-zip",
+          "file": "Radar-de-Bateria-1.1.0-Windows-x64-Portable.zip",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.zip",
+          "bytes": 6299505,
+          "sha256": "dc26e0d44f1c85afca648a679e2ea645a06b661a3dfc119c56ff69b20d1e924f"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "setup",
+          "file": "Radar-de-Bateria-1.1.0-Windows-x64-Setup.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Setup.exe",
+          "bytes": 3878107,
+          "sha256": "f44cc3b9e1b4907a9d619677d95dac05a23535081e65723bd29c539358032cdc"
+        }
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "title": "Radar de Batería 1.0.0",
+      "url": "https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.0.0",
+      "date": "2026-12-15T15:27:31Z",
+      "preview": false,
+      "notes": [
+        {
+          "kind": "paragraph",
+          "text": "Primera publicación independiente de Radar de Batería para Windows 10 y 11 x64."
+        },
+        {
+          "kind": "bullet",
+          "text": "Setup.exe instala Radar para tu cuenta de Windows."
+        },
+        {
+          "kind": "bullet",
+          "text": "Portable.zip contiene el lanzador y la aplicación. Extrae el ZIP completo."
+        },
+        {
+          "kind": "bullet",
+          "text": "Portable.exe extrae el mismo paquete en la carpeta que elijas. Abre Radar de Batería.exe al terminar."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Se verificaron el arranque aislado de los tres paquetes y la persistencia al reabrir el ZIP. Los ejecutables de Radar se distribuyen sin firma Authenticode. SHA256SUMS.txt contiene sus huellas."
+        },
+        {
+          "kind": "paragraph",
+          "text": "La comparación de rendimiento usa datos de demostración. La suspensión y reconexión de periféricos reales quedan pendientes de validación en uso cotidiano."
+        },
+        {
+          "kind": "paragraph",
+          "text": "Se conservan las atribuciones de Battery Hub y las licencias de terceros."
+        },
+        {
+          "kind": "heading",
+          "text": "Linux x86-64 · edición experimental"
+        },
+        {
+          "kind": "paragraph",
+          "text": "Radar incluye el panel, las preferencias, el historial SQLite y las lecturas de batería que expone UPower. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID están disponibles en Windows. La validación con periféricos físicos en Linux sigue pendiente."
+        },
+        {
+          "kind": "bullet",
+          "text": "Linux experimental · DEB x86-64"
+        },
+        {
+          "kind": "bullet",
+          "text": "Linux experimental · RPM x86-64"
+        },
+        {
+          "kind": "bullet",
+          "text": "Linux experimental · AppImage x86-64"
+        },
+        {
+          "kind": "bullet",
+          "text": "SHA-256 · Linux experimental"
+        },
+        {
+          "kind": "paragraph",
+          "text": "El DEB se instaló en Ubuntu y el RPM se instaló con DNF en Fedora. Los tres formatos se validaron en una sesión gráfica virtual. Pruebas de GitHub Actions"
+        },
+        {
+          "kind": "paragraph",
+          "text": "Código fuente de la edición Linux · Compatibilidad y dependencias"
+        }
+      ],
+      "assets": [
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "appimage",
+          "file": "Radar-de-Bateria-1.0.0-Linux-x86_64.AppImage",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.AppImage",
+          "bytes": 81848824,
+          "sha256": "8d9ebe90ab27d5827c82d70be9e816b9e3953c9b665ee2d15a572384816a91dc"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "deb",
+          "file": "Radar-de-Bateria-1.0.0-Linux-x86_64.deb",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.deb",
+          "bytes": 3377118,
+          "sha256": "6858b4036c61e07b3b08cf44c2abd5a98317e80081144d931ef806613dc780aa"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "rpm",
+          "file": "Radar-de-Bateria-1.0.0-Linux-x86_64.rpm",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.rpm",
+          "bytes": 3381420,
+          "sha256": "e06607c3b8f6ca2e2081eea454437761b16c29bb0573c30f2a8a3f749db82319"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-exe",
+          "file": "Radar-de-Bateria-1.0.0-Windows-x64-Portable.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.exe",
+          "bytes": 6056880,
+          "sha256": "2b7ad110b5dc7fa56428b971830fdc204b9c8119202c1348b98b0c48c479b510"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-zip",
+          "file": "Radar-de-Bateria-1.0.0-Windows-x64-Portable.zip",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.zip",
+          "bytes": 6136661,
+          "sha256": "ce6ae626ec069ec25600fb010ef9ebf0b9563643a073ca3bc7fba7696f2c02d3"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "setup",
+          "file": "Radar-de-Bateria-1.0.0-Windows-x64-Setup.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Setup.exe",
+          "bytes": 5808394,
+          "sha256": "809e82582346da00ea5810ec81aebd5c7e3946276e31f695bfce53e84ab33cbe"
+        }
+      ]
+    }
+  ]
+}

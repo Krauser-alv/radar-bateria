@@ -1,0 +1,67 @@
+name: Radar Website
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/radar-website.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/radar-website.yml'
+  release:
+    types: [published, edited]
+  schedule:
+    - cron: '19 8 * * 2,5'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'release' && 'main' || github.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - name: Verify inputs and compile
+        run: |
+          npm test
+          npm run check
+          if [ "$PUBLISH" = "true" ]; then npm run sync -- --strict; fi
+          npm run build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+      - uses: actions/upload-pages-artifact@v4
+        if: vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
+        with:
+          path: website/dist
+
+  publish:
+    needs: validate
+    if: vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: radar-website-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

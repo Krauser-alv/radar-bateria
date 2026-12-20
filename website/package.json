@@ -1,0 +1,25 @@
+{
+  "name": "radar-bateria-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --ssr src/entry-server.ts --outDir .ssr && node scripts/prerender.mjs && node scripts/verify-static.mjs",
+    "preview": "vite preview",
+    "check": "vue-tsc --noEmit",
+    "test": "node --test scripts/*.test.mjs",
+    "sync": "node scripts/sync-releases.mjs"
+  },
+  "dependencies": {
+    "vue": "3.5.47",
+    "lucide-vue-next": "0.560.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/server-renderer": "3.5.47",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vue-tsc": "3.2.5"
+  }
+}
