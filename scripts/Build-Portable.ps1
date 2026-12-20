@@ -31,5 +31,5 @@ Move-Item -LiteralPath (Join-Path $stage 'radar_portable.exe') -Destination (Joi
 
 $archive=Join-Path $output "$release-Portable.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($portable,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)
-& makensis "/DRADAR_ICON=$icon" "/DRADAR_STAGE=$portable" "/DRADAR_OUTPUT=$output\$release-Portable.exe" (Join-Path $PSScriptRoot 'portable/extraer.nsi')
+& makensis "/DRADAR_VERSION=$($config.version)" "/DRADAR_ICON=$icon" "/DRADAR_STAGE=$portable" "/DRADAR_OUTPUT=$output\$release-Portable.exe" (Join-Path $PSScriptRoot 'portable/extraer.nsi')
 if($LASTEXITCODE){throw 'No se compiló el portátil autoextraíble.'}

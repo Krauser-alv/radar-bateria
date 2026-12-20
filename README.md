@@ -12,8 +12,8 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 
 | Sistema | Descargas | SHA-256 |
 | --- | --- | --- |
-| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/SHA256SUMS.txt) |
-| Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/Radar-de-Bateria-1.0.0-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.0.0/SHA256SUMS-Linux.txt) |
+| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/SHA256SUMS.txt) |
+| Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/SHA256SUMS-Linux.txt) |
 
 ### Windows x64
 
@@ -25,13 +25,15 @@ Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime.
 
 ### Linux x86-64 · edición experimental
 
-- **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.0.0-Linux-x86_64.deb`.
-- **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.0.0-Linux-x86_64.rpm`.
+- **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.1.0-Linux-x86_64.deb`.
+- **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.1.0-Linux-x86_64.rpm`.
 - **AppImage.** Dale permiso de ejecución al archivo y ábrelo. Para mostrar baterías, el sistema debe tener UPower activo. Si el entorno carece de FUSE, puedes usar `--appimage-extract-and-run`.
 
 La edición experimental incluye el panel, las lecturas detectadas por UPower, las preferencias y el historial. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID son funciones de Windows. La bandeja en Linux depende del entorno de escritorio. Las compilaciones se prueban en Ubuntu y la instalación del RPM se valida en Fedora. La compatibilidad con periféricos físicos en Linux sigue pendiente. [Compatibilidad y dependencias](docs/COMPATIBILIDAD.md#linux-x86-64)
 
 ## Uso
+
+- **Salud de batería** separa la batería interna del equipo de los periféricos. Muestra la capacidad cuando el sistema la proporciona y estima la autonomía y las tendencias a partir del historial disponible.
 
 - En **Añadir dispositivo**, selecciona los periféricos que quieres seguir. **Dispositivos** muestra sus lecturas y abre el historial, con exportación CSV y registro de cambios de pilas.
 - En Windows, **Ajustes → Indicador flotante** permite elegir el estilo, la opacidad y la posición. El atajo inicial es **Ctrl + Alt + B**. El modo ventana sin bordes permite ver el indicador durante el juego.

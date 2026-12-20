@@ -1,6 +1,6 @@
 Unicode true
 RequestExecutionLevel user
-Name "Radar de Batería 1.0.0 portátil"
+Name "Radar de Batería ${RADAR_VERSION} portátil"
 Icon "${RADAR_ICON}"
 OutFile "${RADAR_OUTPUT}"
 InstallDir "$LOCALAPPDATA\Radar de Batería Portable"

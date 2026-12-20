@@ -1,5 +1,6 @@
 <script setup>
 import {computed} from 'vue'
+import {version} from '../package.json'
 import {ChevronDown,Monitor,Move} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
 import Segmented from './Segmented.vue'
@@ -211,7 +212,7 @@ function setNumber(object,key,event,min,max){
   <footer class="settings-footer">
     <div>
       <h2>Acerca de</h2>
-      <p>{{appName}} · Versión {{snapshot.diagnostic?.version || '1.0.0'}}</p>
+      <p>{{appName}} · Versión {{snapshot.diagnostic?.version || version}}</p>
     </div>
     <button v-if="native" @click="action('quit')">Salir de {{appName}}</button>
   </footer>
