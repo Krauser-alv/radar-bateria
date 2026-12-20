@@ -154,11 +154,42 @@ function dbus(method, ...args) {
 }
 const repair = 'document.querySelector(".feedback.error")?.textContent.includes("UPower")'
 
+async function checkIconPicker(theme) {
+  const trigger = '.device-card[open] .icon-trigger'
+  const menu = '.icon-options:popover-open'
+  assert.equal(await click(trigger), true)
+  await wait('Boolean(document.querySelector(' + JSON.stringify(menu) + '))')
+  const layout = await execute(`
+    const popup = document.querySelector('.icon-options:popover-open');
+    const panel = popup.getBoundingClientRect();
+    const workspace = document.querySelector('.workspace').getBoundingClientRect();
+    return {
+      height: panel.height,
+      inside: panel.top >= workspace.top && panel.bottom <= workspace.bottom
+        && panel.left >= workspace.left && panel.right <= workspace.right,
+      rowHeights: Array.from(popup.querySelectorAll('button'), button => button.getBoundingClientRect().height),
+      labels: Array.from(popup.querySelectorAll('button'), button => button.textContent.trim()),
+    };
+  `)
+  assert.deepEqual(layout.labels, ['Según dispositivo', 'Mando', 'Mouse', 'Teclado', 'Audífonos', 'Otro'])
+  assert.equal(layout.inside, true, JSON.stringify(layout))
+  assert.ok(layout.height <= 160 && layout.rowHeights.every(height => height >= 30 && height <= 36), JSON.stringify(layout))
+  await capture(theme + '-selector-iconos')
+  await execute("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));")
+  await wait('Boolean(document.activeElement.matches(' + JSON.stringify(trigger) + ') && !document.querySelector(' + JSON.stringify(menu) + '))')
+  assert.equal(await click(trigger), true)
+  assert.equal(await click(menu + ' button', 'Mando'), true)
+  await wait('!document.querySelector(' + JSON.stringify(menu) + ')')
+  assert.equal(await click(trigger), true)
+  assert.equal(await view.execute("document.querySelector('.icon-options [aria-pressed=true]').textContent.trim()"), 'Mando')
+  assert.equal(await click(menu + ' button', 'Según dispositivo'), true)
+}
+
 async function capture(name) {
   await pause(280)
   metrics.pages[name] = await execute(`
     const surfaces = {};
-    for (const selector of [':root', 'body', '.shell', '.sidebar', '.window-bar', '.workspace', '.card', '.device-card']) {
+    for (const selector of [':root', 'body', '.shell', '.sidebar', '.window-bar', '.workspace', '.card', '.device-card', '.icon-options:popover-open']) {
       const element = document.querySelector(selector);
       if (!element) continue;
       const cs = getComputedStyle(element), box = element.getBoundingClientRect();
@@ -232,6 +263,7 @@ try {
     assert.equal(await click('.device-card-summary'), true)
     await wait('Boolean(document.querySelector(".device-card[open]"))')
     await capture(theme + '-tarjeta-desplegada')
+    await checkIconPicker(theme)
 
     await navigate('Añadir dispositivo', 'discover')
     await wait('Boolean(document.querySelector(".discover .empty"))')

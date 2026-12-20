@@ -20,6 +20,7 @@ function place(){
   const menu=panel.value
   const top=bounds.top+inset
   const bottom=bounds.bottom-inset
+  menu.style.maxHeight=(bottom-top)+'px'
   const below=bottom-anchor.bottom-gap
   const above=anchor.top-gap-top
   const opensUp=below<menu.offsetHeight && above>below
