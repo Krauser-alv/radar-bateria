@@ -54,13 +54,17 @@ jobs:
             if curl --fail --silent --compressed http://127.0.0.1:4180/radar-bateria/data/latest.json >"$RADAR_AUDIT_OUTPUT/latest.json"; then break; fi
             sleep 1
           done
-          node audit/browser.mjs
+          browser_status=0
+          for engine in chromium firefox webkit; do
+            RADAR_ENGINES="$engine" RADAR_AUDIT_OUTPUT="$RADAR_AUDIT_OUTPUT/$engine" node audit/browser.mjs || browser_status=1
+          done
           export CHROME_PATH="$(node -p "require('$RADAR_AUDIT_MODULES/node_modules/playwright-core').chromium.executablePath()")"
           for mode in desktop mobile; do
             options=()
             if [ "$mode" = desktop ]; then options+=(--preset=desktop); fi
-            node "$RADAR_AUDIT_MODULES/node_modules/lighthouse/cli/index.js" +              http://127.0.0.1:4180/radar-bateria/es/ +              --only-categories=performance,accessibility,best-practices,seo +              --chrome-flags="--headless --no-sandbox" --output=json +              --output-path="$RADAR_AUDIT_OUTPUT/lighthouse-$mode.json" --quiet "${options[@]}"
+            node "$RADAR_AUDIT_MODULES/node_modules/lighthouse/cli/index.js" http://127.0.0.1:4180/radar-bateria/es/ --only-categories=performance,accessibility,best-practices,seo --chrome-flags="--headless --no-sandbox" --output=json --output-path="$RADAR_AUDIT_OUTPUT/lighthouse-$mode.json" --quiet "${options[@]}"
           done
+          exit "$browser_status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

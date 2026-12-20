@@ -56,7 +56,14 @@ try {
             overflow:document.documentElement.scrollWidth>innerWidth,
             productTop:Math.round(document.querySelector('.hero-window').getBoundingClientRect().top),
           }))
-          assert.equal(state.overflow,false,JSON.stringify({engine,language,colorScheme,width,state}))
+          if(state.overflow){
+            const outside=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(el=>{
+              const rect=el.getBoundingClientRect()
+              return rect.width>0 && rect.right>innerWidth+1 && !el.closest('.hero,.showcase')
+            }).map(el=>({tag:el.tagName,class:el.getAttribute('class'),right:Math.round(el.getBoundingClientRect().right)})).slice(0,20))
+            await page.screenshot({path:join(output,engine+'-'+language+'-'+colorScheme+'-'+width+'-overflow.png')})
+            assert.fail(JSON.stringify({engine,language,colorScheme,width,state,outside}))
+          }
           checks.push({type:'responsive',engine,language,colorScheme,width,...state})
         }
         await page.setViewportSize({width:1366,height:900})
@@ -146,7 +153,9 @@ try {
         assert.equal(await platformSelect(page).inputValue(),expected)
         await assertChoose(page)
         if(name==='linux'){
-          await packageSelect(page).selectOption('Radar-de-Bateria-1.1.0-Linux-x86_64.rpm')
+          const rpm=await packageSelect(page).locator('option').evaluateAll(options=>options.find(o=>o.value.endsWith('.rpm'))?.value)
+          assert.ok(rpm)
+          await packageSelect(page).selectOption(rpm)
           await assertSame(page,'.rpm')
           await platformSelect(page).selectOption('windows')
           await assertSame(page,'Setup.exe')
