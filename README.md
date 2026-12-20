@@ -12,7 +12,7 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 
 | Sistema | Descargas | SHA-256 |
 | --- | --- | --- |
-| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/SHA256SUMS.txt) |
+| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Windows-x64-Setup.exe) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/SHA256SUMS.txt) |
 | Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/SHA256SUMS-Linux.txt) |
 
 ### Windows x64
@@ -20,8 +20,7 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime.
 
 - **Instalador para Windows.** Ejecuta Setup.exe para instalar la aplicación para tu cuenta.
-- **Paquete portátil.** Extrae el ZIP en una carpeta escribible y abre **Radar de Batería.exe**. Mantén junta la carpeta app con el lanzador. El portátil conserva sus datos junto al ejecutable.
-- **Portátil autoextraíble.** Elige una carpeta escribible al ejecutar el archivo si prefieres extraer el mismo paquete sin abrir el ZIP.
+- La edición portátil de 1.1.0 queda pendiente de validación. Si usas el portátil 1.0.0, conserva su carpeta `app/Volt-data`. El instalador utiliza otra ubicación.
 
 ### Linux x86-64 · edición experimental
 
