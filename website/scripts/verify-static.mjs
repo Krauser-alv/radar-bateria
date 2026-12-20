@@ -28,7 +28,11 @@ for (const language of ['es', 'en']) {
     assert.match(image, /\bwidth="\d+"/)
     assert.match(image, /\bheight="\d+"/)
   }
-  for (const [, path] of html.matchAll(/\b(?:src|srcset|href)="([^"#]+)"/g)) {
+  const paths=[...html.matchAll(/\b(?:src|href)="([^"#]+)"/g)].map(match=>match[1])
+  for(const [,srcset] of html.matchAll(/\bsrcset="([^"]+)"/g)){
+    for(const candidate of srcset.split(',')) paths.push(candidate.trim().split(/\s+/)[0])
+  }
+  for (const path of paths) {
     if (!path.startsWith(base)) continue
     const relative = path.slice(base.length)
     await access(join(dist, relative.endsWith('/') ? relative + 'index.html' : relative))
@@ -37,3 +41,10 @@ for (const language of ['es', 'en']) {
 }
 await access(join(dist, 'robots.txt'))
 await access(join(dist, 'sitemap.xml'))
+const latest=JSON.parse(await readFile(join(dist,'data','latest.json'),'utf8'))
+const releases=JSON.parse(await readFile(join(dist,'data','releases.json'),'utf8'))
+assert.equal(latest.schemaVersion,1)
+assert.equal(releases.schemaVersion,1)
+assert.equal(latest.stable,releases.stable)
+assert.deepEqual(latest.release,releases.versions.find(v=>v.version===latest.stable))
+console.log('Metadatos públicos de versiones validados')

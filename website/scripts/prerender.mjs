@@ -1,12 +1,17 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { render } from '../.ssr/entry-server.js'
+import { writeReleaseData } from './release-data.mjs'
 
 const fromWebsite = path => new URL(path, import.meta.url)
 const template = await readFile(fromWebsite('../dist/index.html'), 'utf8')
 const site = new URL(process.env.RADAR_WEBSITE_URL || (await render('es')).site).href
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const supported = ['es', 'en']
-const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+const themeScript=await readFile(fromWebsite('../public/theme.js'),'utf8')
+const themeHash=createHash('sha256').update(themeScript).digest('base64')
+const csp = "default-src 'self'; script-src 'self' 'sha256-"+themeHash+"'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';"
 
 const locations = [
   { path: '', language: 'es' },
@@ -47,7 +52,7 @@ for (const { path, language } of locations) {
     `<meta property="og:image" content="${ogImage}">`,
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',
-    `<meta property="og:image:alt" content="${language === 'es' ? 'Logo de Radar y captura del panel de Salud de batería' : 'Radar logo and Battery Health screen'}">`,
+    `<meta property="og:image:alt" content="${language === 'es' ? 'Logo de Radar y captura del panel de Dispositivos' : 'Radar logo and Devices dashboard'}">`,
     '<meta name="twitter:card" content="summary_large_image">',
     `<meta name="twitter:title" content="${escape(title)}">`,
     `<meta name="twitter:description" content="${escape(description)}">`,
@@ -56,6 +61,7 @@ for (const { path, language } of locations) {
   ].join('\n')
   const page = template.replace('<html lang="es">', `<html lang="${language}">`)
     .replace(/<!-- SEO:START -->[\s\S]*?<!-- SEO:END -->/, () => seo)
+    .replace(/<script src="[^"]+theme\.js"><\/script>/,()=>`<script>${themeScript}</script>`)
     .replace('<!-- APP -->', () => html)
   await mkdir(fromWebsite(`../dist/${path}`), { recursive: true })
   await writeFile(fromWebsite(`../dist/${path}index.html`), page)
@@ -68,3 +74,5 @@ const sitemap = supported.map(language => {
 await writeFile(fromWebsite('../dist/sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemap}\n</urlset>\n`)
 await writeFile(fromWebsite('../dist/robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${new URL('sitemap.xml', site).href}\n`)
 await writeFile(fromWebsite('../dist/.nojekyll'), '')
+const catalog=JSON.parse(await readFile(fromWebsite('../src/releases.json'),'utf8'))
+await writeReleaseData(catalog,fileURLToPath(fromWebsite('../dist/data/')))

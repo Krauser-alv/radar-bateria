@@ -70,7 +70,7 @@ async function switchTab(event: KeyboardEvent, index: number) {
       </div>
       <div id="product-view" role="tabpanel" :aria-labelledby="'preview-' + view">
         <div :key="image" class="showcase-image" :class="{ 'showcase-overlay': view === 'overlay' }">
-          <img v-if="view === 'overlay'" :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="274" height="160" loading="lazy">
+          <img v-if="view === 'overlay'" :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" loading="lazy">
           <RadarPicture v-else :image="image" :alt="alt" :theme="theme" />
         </div>
         <div class="showcase-caption">
@@ -86,7 +86,7 @@ async function switchTab(event: KeyboardEvent, index: number) {
         <button class="icon-button dialog-close" type="button" autofocus :aria-label="t.close" @click="dialog?.close()">
           <X :size="22" aria-hidden="true" />
         </button>
-        <img v-if="view === 'overlay'" :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="274" height="160">
+        <img v-if="view === 'overlay'" :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160">
         <RadarPicture v-else :image="image" :alt="alt" :theme="theme" />
       </template>
     </dialog>

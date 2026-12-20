@@ -11,9 +11,9 @@ npm ci
 npm run dev
 ```
 
-- Vista raíz y detección del idioma: http://127.0.0.1:4173/radar-bateria/
-- Español: http://127.0.0.1:4173/radar-bateria/es/
-- English: http://127.0.0.1:4173/radar-bateria/en/
+- Vista raíz y detección del idioma: http://localhost:4173/radar-bateria/
+- Español: http://localhost:4173/radar-bateria/es/
+- English: http://localhost:4173/radar-bateria/en/
 
 La recarga en vivo se limita a los archivos de la web.
 
@@ -36,11 +36,17 @@ npm run sync
 
 El comando consulta todas las publicaciones del repositorio oficial y asocia los archivos con sus manifiestos SHA256SUMS. Comprueba los digests de GitHub cuando existen. Un refresco fallido conserva la instantánea anterior. Con `--strict` devuelve un error y permite impedir un despliegue incompleto. El navegador usa el catálogo incorporado en la compilación.
 
+### Metadatos públicos
+
+La compilación genera `dist/data/latest.json` y `dist/data/releases.json` a partir del mismo catálogo. Ambos declaran `schemaVersion: 1` y `stable` con el identificador semántico de versión. El primero contiene `release` para la versión estable y el segundo `versions` para el historial. Cada publicación incluye `version`, `title`, `url`, `date` (UTC ISO-8601), `preview`, `notes` (tipo y texto) y `assets`. Los archivos incluyen `platform`, `arch`, `format`, `file`, `url`, `bytes` y `sha256` (minúsculas o null cuando no está disponible).
+
+Las rutas de publicación serán `/radar-bateria/data/latest.json` y `/radar-bateria/data/releases.json`. Una revisión del catálogo que retroceda la versión estable o pierda archivos ya publicados se rechaza y conserva la instantánea anterior. Las incorporaciones posteriores de archivos en una publicación existente se sincronizan de forma normal. Estos documentos son metadatos informativos. Un futuro sistema de instalación automática requerirá autenticidad adicional mediante firmas verificadas por el aplicativo.
+
 ## Idiomas y capturas
 
 - `src/content.ts` y `src/faq.ts` contienen la redacción española e inglesa. TypeScript comprueba que ambos idiomas tengan las mismas propiedades.
-- Las notas de publicación conservan su idioma original e indican esta condición en inglés. Las traducciones editoriales futuras se pueden asociar a la versión únicamente tras revisar el contenido publicado.
-- `public/images/` contiene capturas reales del aplicativo en WebView2 y WebKitGTK, convertidas a WebP. Proceden de las pruebas aisladas de la serie 1.1.0 con datos ficticios. El indicador corresponde a una captura real previa de la serie 1.0 de desarrollo. Antes de publicar la web conviene sustituir ese recurso por una captura del indicador de la edición estable 1.1.0 y revisar el selector de ejemplos en las capturas de Salud.
+- `src/release-translations.json` contiene las traducciones inglesas revisadas de 1.0.0 y 1.1.0. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada, se presenta el original con su idioma identificado.
+- `public/images/` contiene capturas reales de los paquetes oficiales 1.1.0 en WebView2 y WebKitGTK, con datos ficticios, y el indicador Win32 de la misma versión. Los recursos utilizan WebP con variantes de tamaño para móviles. La interfaz de las capturas está en español.
 - `public/icons/` contiene el logo oficial y el favicon original.
 - Para una actualización pública, reemplazar las capturas solo después de publicar la versión correspondiente. Comprobar visualmente que no muestran nombres, rutas, identificadores ni datos personales.
 

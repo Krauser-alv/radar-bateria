@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
-  Activity, ArrowDown, ArrowDownToLine, ArrowRight, ArrowUpRight, BatteryMedium, Bell,
-  ChevronDown, CircleHelp, Code2, Cpu, Database, Gamepad2, Github, HardDrive, History,
-  Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, X,
+  Activity, ArrowDown, ArrowRight, ArrowUpRight, BatteryMedium, Bell,
+  Code2, Cpu, Database, Gamepad2, Github, HardDrive, History,
+  Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, UserRound, X,
 } from 'lucide-vue-next'
 import { base, copy, docs, repository, type Language } from './content'
-import { faq } from './faq'
-import { formatDate, packages, platformNames, save, stable, stored, versions, visitorPlatform, type Theme, type VisitorPlatform } from './model'
+import { save, stored, visitorPlatform, type Theme } from './model'
 import Downloads from './Downloads.vue'
-import RadarPicture from './RadarPicture.vue'
+import Hero from './Hero.vue'
 import Showcase from './Showcase.vue'
-import ThemeToggle from './ThemeToggle.vue'
+import Preferences from './Preferences.vue'
+import ReleaseHistory from './ReleaseHistory.vue'
+import FrequentlyAsked from './FrequentlyAsked.vue'
+import PlatformComparison from './PlatformComparison.vue'
+import { useDownloads } from './useDownloads'
 
 const props = defineProps<{ language: Language }>()
 const t = computed(() => copy[props.language])
@@ -21,40 +24,13 @@ const links = computed(() => [
 ])
 const featureIcons = [BatteryMedium, Gamepad2, Activity, History, Bell, SlidersHorizontal]
 const theme = ref<Theme>('system')
-const detected = ref<VisitorPlatform | null>(null)
+const { detected, platform, selected, assets, asset, detect, choosePlatform, chooseFile }=useDownloads()
 const menuOpen = ref(false)
-const shownVersions = ref(5)
-const radar = ref<HTMLElement>()
-const radarActive = ref(false)
 const mobileMenu = ref<HTMLButtonElement>()
-let observer: IntersectionObserver | undefined
-
-const recommendation = computed(() => {
-  const system = detected.value ?? 'windows'
-  if (system !== 'windows' && system !== 'linux') return null
-  const asset = packages(system)[0]
-  return asset ? { asset, system } : null
-})
-
 function setTheme(mode: Theme) {
   theme.value = mode
   document.documentElement.dataset.theme = mode
   save('radar-theme', mode)
-}
-
-function setLanguage(event: MouseEvent, language: Language) {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-  save('radar-language', language)
-  if (location.hash) {
-    event.preventDefault()
-    location.assign(`${base}${language}/${location.hash}`)
-  }
-}
-
-function selectLanguage(event: Event) {
-  const language = (event.target as HTMLSelectElement).value as Language
-  save('radar-language', language)
-  location.assign(`${base}${language}/${location.hash}`)
 }
 
 function closeMenu(restoreFocus = false) {
@@ -67,14 +43,8 @@ onMounted(() => {
   if (preferred === 'dark' || preferred === 'light' || preferred === 'system') theme.value = preferred
   document.documentElement.dataset.theme = theme.value
   const browser = navigator as Navigator & { userAgentData?: { platform?: string } }
-  detected.value = visitorPlatform(browser.userAgentData?.platform || browser.platform, browser.userAgent, browser.maxTouchPoints)
-  if (radar.value && 'IntersectionObserver' in window) {
-    observer = new IntersectionObserver(([entry]) => { radarActive.value = entry.isIntersecting }, { threshold: 0.05 })
-    observer.observe(radar.value)
-  }
+  detect(visitorPlatform(browser.userAgentData?.platform || browser.platform, browser.userAgent, browser.maxTouchPoints))
 })
-
-onUnmounted(() => observer?.disconnect())
 </script>
 
 <template>
@@ -89,14 +59,7 @@ onUnmounted(() => observer?.disconnect())
         <a v-for="[id, label] in links" :key="id" :href="'#' + id" @click="closeMenu()">{{ label }}</a>
       </nav>
       <div class="header-actions">
-        <div class="language-switch" role="group" :aria-label="t.language">
-          <a v-for="lang in (['es', 'en'] as const)" :key="lang" :href="base + lang + '/'"
-            :lang="lang" :hreflang="lang" :aria-current="language === lang ? 'page' : undefined"
-            :aria-label="lang === 'es' ? 'ES · Español' : 'EN · English'" @click="setLanguage($event, lang)">
-            {{ lang.toUpperCase() }}
-          </a>
-        </div>
-        <ThemeToggle :theme="theme" :language="language" compact @change="setTheme" />
+        <Preferences :language="language" :theme="theme" compact @theme="setTheme" />
         <a class="icon-button header-github" :href="repository" :aria-label="t.source"><Github :size="19" aria-hidden="true" /></a>
         <a class="button button-small header-download" href="#descargas">{{ t.download }} <ArrowDown :size="15" aria-hidden="true" /></a>
         <button ref="mobileMenu" class="icon-button mobile-menu" type="button" :aria-expanded="menuOpen"
@@ -108,46 +71,11 @@ onUnmounted(() => observer?.disconnect())
   </header>
 
   <main id="contenido" tabindex="-1">
-    <section id="inicio" class="hero" aria-labelledby="hero-title">
-      <div class="hero-grid wrap">
-        <div class="hero-content">
-          <a class="release-badge" href="#versiones"><i aria-hidden="true"></i> {{ t.stable }} <strong>{{ stable.version }}</strong><ArrowUpRight :size="14" aria-hidden="true" /></a>
-          <h1 id="hero-title">{{ t.heroFirst }}<span>{{ t.heroSecond }}</span></h1>
-          <p class="hero-description">{{ t.description }}</p>
-          <div class="hero-actions">
-            <a class="button button-primary" :href="recommendation?.asset.url ?? '#descargas'">
-              <ArrowDownToLine :size="19" aria-hidden="true" />
-              {{ recommendation ? t.downloadFor + ' ' + platformNames[recommendation.system] : t.download }}
-            </a>
-            <a class="button button-quiet" :href="repository"><Github :size="18" aria-hidden="true" />{{ t.source }}</a>
-          </div>
-          <p class="hero-meta">{{ t.heroMeta }}</p>
-        </div>
-        <div ref="radar" class="hero-product" :class="{ 'radar-active': radarActive }">
-          <svg class="radar-art" viewBox="0 0 620 620" fill="none" aria-hidden="true">
-            <circle cx="310" cy="310" r="290" /><circle cx="310" cy="310" r="243" />
-            <circle cx="310" cy="310" r="196" /><circle cx="310" cy="310" r="149" />
-            <circle cx="310" cy="310" r="102" />
-            <path d="M20 310h580M310 20v580M105 105l410 410m0-410L105 515" stroke-dasharray="2 7" />
-            <g class="radar-sweep"><path d="M310 310V20A290 290 0 0 1 515 105L310 310Z" /></g>
-            <circle class="radar-dot" cx="98" cy="192" r="4" /><circle class="radar-dot secondary-dot" cx="516" cy="116" r="4" />
-            <circle class="radar-dot" cx="528" cy="495" r="3" />
-          </svg>
-          <div class="product-beacon" aria-hidden="true"><BatteryMedium :size="19" /></div>
-          <a class="hero-window" href="#explorar" :aria-label="t.preview">
-            <RadarPicture image="hero" :alt="t.heroAlt" :theme="theme" priority />
-          </a>
-          <a class="hero-overlay" href="#explorar" :aria-label="t.hudCaption">
-            <img :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="274" height="160" decoding="async">
-            <span><span class="live-dot" aria-hidden="true"></span>{{ t.hudCaption }}</span>
-          </a>
-        </div>
-      </div>
-    </section>
+    <Hero :language="language" :theme="theme" :asset="asset" :platform="platform" />
 
     <div class="assurances" aria-label="Radar de Batería">
       <div class="wrap assurance-grid">
-        <span><Monitor :size="19" aria-hidden="true" /> Windows · Linux</span>
+        <span><UserRound :size="19" aria-hidden="true" /> {{ t.privacyItems[1] }}</span>
         <span><Cpu :size="19" aria-hidden="true" /> Rust · Tauri 2</span>
         <span><ShieldCheck :size="19" aria-hidden="true" /> {{ t.privacyItems[0] }}</span>
         <span><Code2 :size="19" aria-hidden="true" /> {{ t.openSource }} · MIT</span>
@@ -225,42 +153,11 @@ onUnmounted(() => observer?.disconnect())
       </div>
     </section>
 
-    <Downloads :language="language" :detected="detected" />
+    <Downloads :language="language" :detected="detected" :platform="platform" :selected="selected" :assets="assets" :asset="asset" @platform="choosePlatform" @file="chooseFile" />
+    <PlatformComparison :language="language" />
 
-    <section id="versiones" class="section version-section" aria-labelledby="versions-title">
-      <div class="wrap narrow">
-        <div class="section-heading"><h2 id="versions-title">{{ t.versionTitle }}</h2><p>{{ t.versionText }}</p></div>
-        <details v-for="release in versions.slice(0, shownVersions)" :key="release.version" class="accordion release-item">
-          <summary>
-            <strong>{{ release.version }}</strong>
-            <span>{{ release.title }}</span>
-            <span v-if="release.version === stable.version" class="status-label">{{ t.current }}</span>
-            <time :datetime="release.date">{{ formatDate(release.date, language) }}</time>
-            <ChevronDown :size="18" aria-hidden="true" />
-          </summary>
-          <div class="accordion-body">
-            <p v-if="language === 'en'" class="fine-print">{{ t.original }}</p>
-            <div lang="es" class="release-notes">
-              <template v-for="(note, index) in release.notes" :key="index">
-                <h3 v-if="note.kind === 'heading'">{{ note.text }}</h3>
-                <p v-else :class="{ 'release-bullet': note.kind === 'bullet' }">{{ note.text }}</p>
-              </template>
-            </div>
-            <a class="text-link" :href="release.url">{{ t.official }} <ArrowUpRight :size="15" aria-hidden="true" /></a>
-          </div>
-        </details>
-        <button v-if="versions.length > shownVersions" class="button button-quiet more-releases" type="button"
-          @click="shownVersions += 5">{{ t.more }}</button>
-      </div>
-    </section>
-
-    <section id="faq" class="section wrap narrow" aria-labelledby="faq-title">
-      <div class="section-heading"><CircleHelp :size="25" class="heading-icon" aria-hidden="true" /><h2 id="faq-title">{{ t.faqTitle }}</h2><p>{{ t.faqText }}</p></div>
-      <details v-for="[question, answer] in faq[language]" :key="question" class="accordion">
-        <summary>{{ question }} <ChevronDown :size="18" aria-hidden="true" /></summary>
-        <div class="accordion-body"><p>{{ answer }}</p></div>
-      </details>
-    </section>
+    <ReleaseHistory :language="language" />
+    <FrequentlyAsked :language="language" />
 
     <section class="community wrap" aria-labelledby="community-title">
       <div>
@@ -288,17 +185,7 @@ onUnmounted(() => observer?.disconnect())
         <a :href="repository + '/blob/main/LICENSE'">{{ t.license }}</a><a :href="repository + '/blob/main/docs/LICENCIAS-TERCEROS.md'">{{ t.credits }}</a>
         <a :href="repository">GitHub <ArrowUpRight :size="13" aria-hidden="true" /></a>
       </div>
-      <div class="footer-preferences">
-        <label>{{ t.language }}
-          <select :value="language" @change="selectLanguage">
-            <option value="es">Español</option><option value="en">English</option>
-          </select>
-        </label>
-        <div class="footer-theme">
-          <span>{{ t.theme }}</span>
-          <ThemeToggle :theme="theme" :language="language" @change="setTheme" />
-        </div>
-      </div>
+      <Preferences :language="language" :theme="theme" @theme="setTheme" />
       <p class="attribution">{{ t.attribution }} <a href="https://github.com/battery-hub/battery-hub">Battery Hub <ArrowRight :size="13" aria-hidden="true" /></a></p>
     </div>
   </footer>

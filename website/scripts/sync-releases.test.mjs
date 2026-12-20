@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeReleases, parseChecksums, plainNotes, publishedAsset } from './sync-releases.mjs'
-import { readFile } from 'node:fs/promises'
+import { normalizeReleases, parseChecksums, plainNotes, publishedAsset,refreshCatalog } from './sync-releases.mjs'
+import { readFile,mkdtemp,writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 
 const origin = 'https://github.com/Krauser-alv/radar-bateria'
 const checksum = 'ab'.repeat(32)
@@ -63,4 +65,33 @@ test('committed snapshot provides the official stable packages and valid SHA-256
     assert.equal(a.url, `${origin}/releases/download/v${v.version}/${a.file}`)
     if (a.sha256) assert.match(a.sha256, /^[a-f0-9]{64}$/)
   }
+})
+
+test('incomplete catalog preserves the last valid file; strict deployment rejects it',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'radar-sync-'))
+  const destination=join(directory,'releases.json')
+  const previous=await normalizeReleases([release('1.1.0')],async()=>'')
+  const old=JSON.stringify(previous)
+  await writeFile(destination,old)
+  const getRows=async()=>[release('1.1.0',{assets:[]})]
+  const result=await refreshCatalog({destination,getRows,getChecksums:async()=>''})
+  assert.equal(result.updated,false)
+  assert.equal(await readFile(destination,'utf8'),old)
+  await assert.rejects(refreshCatalog({destination,getRows,getChecksums:async()=>'',strict:true}))
+  assert.equal(await readFile(destination,'utf8'),old)
+})
+
+test('a subsequently uploaded official portable is added without changing the stable tag',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'radar-sync-'))
+  const destination=join(directory,'releases.json')
+  const previous=await normalizeReleases([release('1.1.0')],async()=>'')
+  await writeFile(destination,JSON.stringify(previous))
+  const newer=release('1.1.0')
+  newer.assets.push(asset('1.1.0','Radar-de-Bateria-1.1.0-Windows-x64-Portable.zip',{digest:'sha256:'+other}))
+  const getRows=async()=>[newer]
+  const result=await refreshCatalog({destination,getRows,getChecksums:async()=>'',strict:true})
+  assert.ok(result.updated)
+  assert.equal(result.data.stable,'1.1.0')
+  assert.equal(result.data.versions[0].assets.length,2)
+  assert.deepEqual(JSON.parse(await readFile(destination,'utf8')),result.data)
 })

@@ -72,6 +72,7 @@ p { color: var(--muted); }
 .header-content nav a { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: .88rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .header-content nav a:hover, .footer-links a:hover { color: var(--accent); }
 .header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.header-preferences { display: flex; align-items: center; gap: 8px; }
 .icon-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; color: var(--text); text-decoration: none; }
 .button-small { min-height: 42px; padding-inline: 12px; }
 .header-download { background: var(--primary-wash); color: var(--accent); }
@@ -97,6 +98,7 @@ p { color: var(--muted); }
 .hero-description { max-width: 42ch; margin-top: 23px; font-size: clamp(1.04rem, 1.57vw, 1.22rem); line-height: 1.62; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 27px; }
 .hero-meta { margin-top: 17px; font-size: .86rem; }
+.hero-meta small { display: block; margin-top: 2px; }
 .hero-product { position: relative; width: 100%; max-width: 680px; justify-self: end; }
 .hero-product::before {
   position: absolute; z-index: -2; inset: -24% -12% -34% -16%; content: "";
@@ -192,6 +194,24 @@ summary::-webkit-details-marker { display: none; }
 .release-link { width: fit-content; }
 .package-description { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; }
 .status-label { justify-self: start; width: fit-content; padding: 3px 7px; border-radius: 5px; background: var(--primary-wash); color: var(--accent); font-size: .78rem; font-weight: 700; }
+.format-options { display: grid; gap: 6px; }
+.format-option { display: grid; gap: 3px; text-align: left; padding: 11px 12px; color: var(--text); border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
+.format-option:hover { border-color: var(--accent); background: var(--primary-wash); }
+.format-option small { color: var(--muted); font-size: .8rem; }
+.format-link { border: 0; padding: 4px 0; text-decoration: underline; }
+.format-link[aria-pressed="true"] { font-weight: 750; }
+.comparison-section { max-width: 860px; margin-bottom: clamp(48px,7vw,90px); }
+.comparison { padding: 5px 17px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.comparison-intro { margin-block: 3px 16px; }
+.comparison-table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; margin-bottom: 12px; font-size: .87rem; }
+.comparison-table th,.comparison-table td { padding: 9px 5px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: middle; }
+.comparison-table th:first-child { width: 42%; }
+.comparison-table th { font-weight: 650; }
+.availability { display: inline-flex; align-items: flex-start; gap: 5px; color: var(--muted); }
+.availability[data-availability="yes"] { color: var(--mint); }
+.comparison > a { margin-top: 9px; }
+.faq-group { margin-top: 22px; }
+.faq-group > h3 { color: var(--accent); font-size: 1.08rem; letter-spacing: -.01em; margin-bottom: 8px; }
 
 .accordion { border-bottom: 1px solid var(--border); }
 .accordion summary { min-height: 59px; padding: 10px 3px; }
@@ -232,7 +252,7 @@ summary::-webkit-details-marker { display: none; }
   .header-content nav.nav-open { position: absolute; inset: 100% 0 auto; display: grid; gap: 0; padding: 8px 22px; border-bottom: 1px solid var(--border); background: var(--surface); }
   .mobile-menu { display: grid; }
   .header-github { display: grid; }
-  .hero-grid { grid-template-columns: 1fr; gap: 48px; padding-block: 60px 88px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 36px; padding-block: 42px 88px; }
   .hero h1 { max-width: 13ch; font-size: clamp(3rem, 9vw, 5rem); }
   .hero-product { width: min(100%, 650px); margin-right: auto; justify-self: start; }
   .hero-overlay { bottom: -43px; }
@@ -249,10 +269,16 @@ summary::-webkit-details-marker { display: none; }
   .header-content .brand { gap: 6px; font-size: .87rem; }
   .brand img { width: 29px; height: 29px; }
   .header-actions { gap: 2px; }
+  .header-preferences { gap: 2px; }
   .header-github, .header-download { display: none; }
-  .hero-grid { gap: 42px; }
-  .hero h1 { font-size: clamp(2.75rem, 10vw, 4rem); }
-  .hero-actions .button { padding-inline: 11px; }
+  .hero-grid { gap: 28px; padding-block: 25px 72px; }
+  .release-badge { margin-bottom: 13px; }
+  .hero h1 { font-size: clamp(2.25rem, 9.5vw, 3.65rem); max-width: 100%; }
+  .hero-description { font-size: 1rem; margin-top: 15px; line-height: 1.5; }
+  .hero-actions { gap: 8px; margin-top: 18px; }
+  .hero-actions .button { padding-inline: 9px; font-size: .84rem; gap: 6px; min-height: 44px; }
+  .hero-actions .button svg { width: 16px; height: 16px; }
+  .hero-meta { margin-top: 12px; }
   .hero-overlay { width: min(48%, 175px); right: 4px; bottom: -48px; }
   .product-beacon { width: 33px; height: 32px; top: -20px; }
   .assurance-grid { grid-template-columns: repeat(2, 1fr); }
@@ -277,6 +303,10 @@ summary::-webkit-details-marker { display: none; }
   .language-switch a { width: 26px; }
   .features-grid, .download-fields { grid-template-columns: 1fr; }
   .release-item summary time { margin-left: 0; }
+  .comparison { padding-inline: 8px; }
+  .comparison-table { font-size: .75rem; }
+  .comparison-table th,.comparison-table td { padding-inline: 3px; }
+  .availability { gap: 3px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

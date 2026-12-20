@@ -55,11 +55,15 @@ export function plainNotes(markdown) {
 }
 
 export async function normalizeReleases(rows, getChecksums) {
+  if(!Array.isArray(rows)) throw Error('La lista de publicaciones está incompleta.')
   const releases = []
   for (const raw of rows) {
     const version = raw.tag_name?.match(versionPattern)
-    if (raw.draft || !version || !Number.isFinite(Date.parse(raw.published_at))
-      || raw.html_url !== `${project}/releases/tag/${raw.tag_name}` || !Array.isArray(raw.assets)) continue
+    if (raw.draft || !version) continue
+    if (!Number.isFinite(Date.parse(raw.published_at))
+      || raw.html_url !== `${project}/releases/tag/${raw.tag_name}` || !Array.isArray(raw.assets)) {
+      throw Error('Ficha incompleta para '+raw.tag_name+'.')
+    }
     const official = raw.assets.filter(asset => publishedAsset(asset, raw.tag_name))
     const hashes = new Map()
     for (const file of official.filter(asset => checksumPattern.test(asset.name))) {
@@ -113,21 +117,41 @@ async function fetchPublicReleases() {
   }
 }
 
-async function sync() {
-  try {
-    const rows = await fetchPublicReleases()
-    const data = await normalizeReleases(rows, async file => {
-      const response = await request(file.browser_download_url, { accept: 'text/plain' })
-      return response.text()
-    })
-    await writeFile(target + '.tmp', JSON.stringify(data, null, 2) + '\n')
-    await rename(target + '.tmp', target)
-    console.log(`Versión estable ${data.stable}. ${data.versions.length} publicaciones sincronizadas.`)
-  } catch (error) {
-    const cached = JSON.parse(await readFile(target, 'utf8').catch(() => '{}'))
-    if (process.argv.includes('--strict') || !cached.stable) throw error
-    console.warn(`Se conserva el catálogo válido ${cached.stable}. ${error.message}`)
+export function validateRefresh(previous, next) {
+  if(!previous?.stable) return next
+  const old=previous.stable.split('.').map(Number)
+  const current=next.stable.split('.').map(Number)
+  const order=current[0]-old[0]||current[1]-old[1]||current[2]-old[2]
+  if(order<0)throw Error('La respuesta retrocede a una versión estable anterior.')
+  if(order===0){
+    const existing=previous.versions.find(v=>v.version===previous.stable)?.assets??[]
+    const fresh=next.versions.find(v=>v.version===next.stable)?.assets??[]
+    if(existing.some(file=>!fresh.some(asset=>asset.file===file.file))){
+      throw Error('Faltan archivos previamente publicados en la versión estable. Revisa el catálogo.')
+    }
   }
+  return next
+}
+
+export async function refreshCatalog({destination,getRows,getChecksums,strict=false}) {
+  const previous=JSON.parse(await readFile(destination,'utf8').catch(()=>'{}'))
+  try {
+    const data=validateRefresh(previous,await normalizeReleases(await getRows(),getChecksums))
+    await writeFile(destination+'.tmp',JSON.stringify(data,null,2)+'\n')
+    await rename(destination+'.tmp',destination)
+    return {data,updated:true}
+  } catch (error) {
+    if(strict||!previous.stable)throw error
+    return {data:previous,updated:false,error}
+  }
+}
+
+async function sync() {
+  const result=await refreshCatalog({destination:target,getRows:fetchPublicReleases,
+    getChecksums:async file=>(await request(file.browser_download_url,{accept:'text/plain'})).text(),
+    strict:process.argv.includes('--strict')})
+  if(result.updated)console.log(`Versión estable ${result.data.stable}. ${result.data.versions.length} publicaciones sincronizadas.`)
+  else console.warn(`Se conserva el catálogo válido ${result.data.stable}. ${result.error.message}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await sync()
