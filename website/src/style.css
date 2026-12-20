@@ -153,12 +153,12 @@ p { color: var(--muted); }
 .technology .section-heading, .download-layout .section-heading, .privacy-layout .section-heading { margin-bottom: 0; }
 .tech-support, .privacy-items { list-style: none; margin: 21px 0; padding: 0; color: var(--muted); }
 .tech-support li { margin-top: 5px; }
-.tech-diagram { display: grid; gap: 23px; padding: clamp(15px, 3vw, 32px); border: 1px solid var(--border); border-radius: 17px; background: var(--surface); }
-.tech-node { position: relative; display: flex; align-items: center; justify-content: center; min-height: 54px; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); font-size: .9rem; font-weight: 630; text-align: center; }
+.tech-diagram { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 23px; padding: clamp(15px, 3vw, 32px); border: 1px solid var(--border); border-radius: 17px; background: var(--surface); }
+.tech-node { position: relative; display: flex; min-width: 0; overflow-wrap: anywhere; align-items: center; justify-content: center; min-height: 54px; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); font-size: .9rem; font-weight: 630; text-align: center; }
 .tech-node svg { color: var(--accent); }
 .tech-node:not(.tech-output > *)::after { position: absolute; bottom: -24px; left: 50%; height: 23px; width: 1px; content: ""; background: var(--radar-line); }
 .tech-engine { background: var(--primary-wash); color: var(--accent); }
-.tech-branches { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.tech-branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .tech-benefits { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
 .tech-benefits article, .everyday-grid article { padding-top: 18px; border-top: 1px solid var(--border); }
 .tech-benefits h3, .everyday-grid h3 { margin-bottom: 8px; font-size: 1.2rem; }
@@ -304,6 +304,7 @@ summary::-webkit-details-marker { display: none; }
   .header-actions .icon-button { width: 36px; }
   .language-switch a { width: 26px; }
   .features-grid, .download-fields { grid-template-columns: 1fr; }
+  .tech-node { flex-direction: column; padding-inline: 7px; }
   .release-item summary time { margin-left: 0; }
   .comparison { padding-inline: 8px; }
   .comparison-table { font-size: .75rem; }
