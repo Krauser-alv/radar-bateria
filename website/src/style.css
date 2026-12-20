@@ -79,8 +79,10 @@ p { color: var(--muted); }
 .language-switch { display: flex; gap: 1px; padding: 2px; border-radius: 7px; background: var(--subtle); }
 .language-switch a { display: grid; place-items: center; width: 32px; min-height: 35px; padding: 2px; border-radius: 6px; color: var(--muted); font-size: .74rem; font-weight: 700; text-decoration: none; }
 .language-switch a[aria-current] { background: var(--surface); color: var(--accent); }
-.theme-select select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-.theme-select:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.theme-toggle { color: var(--text); transition: background .16s ease, color .16s ease; }
+.theme-toggle[data-mode="dark"], .theme-toggle[data-mode="light"] { color: var(--accent); }
+.theme-toggle:hover { background: var(--surface-raised); color: var(--accent); }
+.theme-toggle-labeled { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle); font-size: .83rem; font-weight: 650; }
 .mobile-menu { display: none; }
 
 .hero { overflow: clip; isolation: isolate; }
@@ -176,7 +178,7 @@ p { color: var(--muted); }
 .download-meta svg { color: var(--accent); }
 .download-meta strong { color: var(--accent); margin-left: 3px; }
 .download-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
-.download-fields label, .footer-preferences label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: .83rem; font-weight: 650; }
+.download-fields label, .footer-preferences label, .footer-theme { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: .83rem; font-weight: 650; }
 select { width: 100%; min-width: 0; min-height: 42px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text); background: var(--subtle); }
 .download-action { width: 100%; }
 .download-detail { border-top: 1px solid var(--border); }

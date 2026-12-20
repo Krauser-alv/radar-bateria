@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   Activity, ArrowDown, ArrowDownToLine, ArrowRight, ArrowUpRight, BatteryMedium, Bell,
   ChevronDown, CircleHelp, Code2, Cpu, Database, Gamepad2, Github, HardDrive, History,
-  Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, SunMoon, X,
+  Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-vue-next'
 import { base, copy, docs, repository, type Language } from './content'
 import { faq } from './faq'
@@ -11,6 +11,7 @@ import { formatDate, packages, platformNames, save, stable, stored, versions, vi
 import Downloads from './Downloads.vue'
 import RadarPicture from './RadarPicture.vue'
 import Showcase from './Showcase.vue'
+import ThemeToggle from './ThemeToggle.vue'
 
 const props = defineProps<{ language: Language }>()
 const t = computed(() => copy[props.language])
@@ -35,10 +36,10 @@ const recommendation = computed(() => {
   return asset ? { asset, system } : null
 })
 
-function setTheme(event: Event) {
-  theme.value = (event.target as HTMLSelectElement).value as Theme
-  document.documentElement.dataset.theme = theme.value
-  save('radar-theme', theme.value)
+function setTheme(mode: Theme) {
+  theme.value = mode
+  document.documentElement.dataset.theme = mode
+  save('radar-theme', mode)
 }
 
 function setLanguage(event: MouseEvent, language: Language) {
@@ -95,14 +96,7 @@ onUnmounted(() => observer?.disconnect())
             {{ lang.toUpperCase() }}
           </a>
         </div>
-        <label class="icon-button theme-select">
-          <SunMoon :size="18" aria-hidden="true" />
-          <select :value="theme" :aria-label="t.theme" @change="setTheme">
-            <option value="system">{{ t.system }}</option>
-            <option value="light">{{ t.light }}</option>
-            <option value="dark">{{ t.dark }}</option>
-          </select>
-        </label>
+        <ThemeToggle :theme="theme" :language="language" compact @change="setTheme" />
         <a class="icon-button header-github" :href="repository" :aria-label="t.source"><Github :size="19" aria-hidden="true" /></a>
         <a class="button button-small header-download" href="#descargas">{{ t.download }} <ArrowDown :size="15" aria-hidden="true" /></a>
         <button ref="mobileMenu" class="icon-button mobile-menu" type="button" :aria-expanded="menuOpen"
@@ -300,11 +294,10 @@ onUnmounted(() => observer?.disconnect())
             <option value="es">Español</option><option value="en">English</option>
           </select>
         </label>
-        <label>{{ t.theme }}
-          <select :value="theme" @change="setTheme">
-            <option value="system">{{ t.system }}</option><option value="light">{{ t.light }}</option><option value="dark">{{ t.dark }}</option>
-          </select>
-        </label>
+        <div class="footer-theme">
+          <span>{{ t.theme }}</span>
+          <ThemeToggle :theme="theme" :language="language" @change="setTheme" />
+        </div>
       </div>
       <p class="attribution">{{ t.attribution }} <a href="https://github.com/battery-hub/battery-hub">Battery Hub <ArrowRight :size="13" aria-hidden="true" /></a></p>
     </div>
