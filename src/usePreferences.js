@@ -5,6 +5,7 @@ import {mergePreferenceEdits} from './preferences.js'
 export function usePreferences({settings,ready,native,invoke,onAssigned,afterSave}){
   const saveIssue=ref('')
   let acceptedSettings=clone(settings.value)
+  let acceptedSnapshotRevision
   let revision=0,editVersion=0,savedVersion=0,hydrating=false,timer,saveRequest
 
   function assign(value){
@@ -15,7 +16,8 @@ export function usePreferences({settings,ready,native,invoke,onAssigned,afterSav
   }
 
   function acceptSnapshot(result){
-    if(saveRequest || editVersion!==savedVersion || result.revision<revision) return
+    if(saveRequest || editVersion!==savedVersion || result.revision<revision || result.revision===acceptedSnapshotRevision) return
+    acceptedSnapshotRevision=result.revision
     revision=result.revision
     acceptedSettings=clone(result.settings)
     if(JSON.stringify(result.settings)!==JSON.stringify(settings.value)) assign(result.settings)

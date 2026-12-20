@@ -5,7 +5,7 @@ import DeviceCard from './DeviceCard.vue'
 
 const props=defineProps({shownDevices:Array,settings:Object,overlayReadable:Array,readingAges:Object,
   cardHistory:Object,loadingCardHistory:Boolean,searching:Boolean,ready:Boolean,prefs:Function,deviceOption:Function})
-defineEmits(['refresh','discover','open-history','manual-level'])
+defineEmits(['refresh','discover','open-history','open-health','manual-level'])
 
 const deviceGroups=computed(()=>[
   {id:'active',title:'Activos',devices:props.shownDevices.filter(device=>!device.offline)},
@@ -64,7 +64,7 @@ function setThreshold(device,text){
         :history-unavailable="historyUnavailable(device.id)" :history-enabled="settings.history" :notify-stale="settings.notify_stale"
         :manual-order="settings.manual_order" :can-move-up="index>0" :can-move-down="index<group.devices.length-1"
         :can-configure="!device.offline && overlayReadable.includes(device.id)"
-        @option="(key,value)=>deviceOption(device.id,key,value)" @open-history="$emit('open-history',device.id)"
+        @option="(key,value)=>deviceOption(device.id,key,value)" @open-history="$emit('open-history',device.id)" @open-health="$emit('open-health',device.id)"
         @manual-level="$emit('manual-level',device,$event)" @move="orderDevice(device.id,group.devices[index+$event])"
         @threshold="setThreshold(device,$event)" @dragstart="draggedDevice=device.id" @dragend="draggedDevice=''"
         @dragover.prevent @drop.prevent="orderDevice(draggedDevice,device)"/>

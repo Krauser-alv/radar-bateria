@@ -18,7 +18,7 @@ export function defaults() {
     version:4, enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
     startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false,
     notify_charging:false, notify_charged:false, notify_stale:false, stale_days:7,
-    devices:{}, tracked:[], manual_devices:{}, calibrated_devices:{}, startup:false, tray_close:true, poll_secs:30, poll_devices_secs:30, bluetooth:true, history:true, retention:90, migrated:false,
+    devices:{}, tracked:[], show_internal_batteries:null, manual_devices:{}, calibrated_devices:{}, startup:false, tray_close:true, poll_secs:30, poll_devices_secs:30, bluetooth:true, history:true, retention:90, migrated:false,
     profiles:[clone(defaultProfile)],
   }
 }

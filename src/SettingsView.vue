@@ -170,6 +170,10 @@ function setNumber(object,key,event,min,max){
           <span class="stepper"><input aria-label="Intervalo de actualización de dispositivos" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</span>
         </SettingRow>
         <SettingRow title="Lecturas Bluetooth"><SwitchControl v-model="settings.bluetooth" label="Lecturas Bluetooth"/></SettingRow>
+        <SettingRow v-if="native" title="Batería interna en Dispositivos" hint="La batería del equipo siempre está disponible en Salud de batería.">
+          <SwitchControl :model-value="settings.show_internal_batteries ?? snapshot.internal_devices_shown ?? false"
+            label="Batería interna en Dispositivos" @update:model-value="settings.show_internal_batteries=$event"/>
+        </SettingRow>
       </section>
 
       <template v-if="!linux">

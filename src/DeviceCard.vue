@@ -1,6 +1,6 @@
 <script setup>
 import {computed} from 'vue'
-import {ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
+import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
 import DeviceIconPicker from './DeviceIconPicker.vue'
 import {labels,levelText,tone} from './model.js'
 
@@ -9,7 +9,7 @@ const props=defineProps({
   historyEnabled:Boolean,manualOrder:Boolean,notifyStale:Boolean,canConfigure:Boolean,
   canMoveUp:Boolean,canMoveDown:Boolean,
 })
-defineEmits(['option','open-history','manual-level','move','threshold'])
+defineEmits(['option','open-history','open-health','manual-level','move','threshold'])
 
 const name=computed(()=>props.options.alias || props.device.name)
 const chargeWidth=computed(()=>{
@@ -52,10 +52,10 @@ function duration(minutes){
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
         </span>
-        <small>{{device.charging?'Cargando':device.source==='manual'?'Lectura manual':readingAge}}</small>
+        <small>{{device.charging?'Cargando':device.source==='manual'?'Lectura manual':device.source==='internal' && device.level==='unknown'?'Sin lectura reciente':readingAge}}</small>
       </div>
       <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeWidth+'%'}"></span></div>
-      <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual'" class="device-runtime" :class="{'has-runtime':runtime}"
+      <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
         :title="runtime && (runtime.recent?'Estimación según la descarga reciente':'Estimación según varios ciclos de descarga')">
         <Clock3 :size="14" aria-hidden="true"/>
         <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">Hasta {{runtime.target==='Crítica'?'nivel crítico':'el '+runtime.target}}</small></div>
@@ -71,6 +71,10 @@ function duration(minutes){
         </button>
         <small v-if="historyUnavailable" :id="'history-unavailable-'+device.id">{{historyUnavailable}}</small>
       </div>
+      <button type="button" class="device-action-button card-history-button" @click="$emit('open-health')">
+        <Activity :size="15" aria-hidden="true"/> Salud de batería
+        <ChevronRight class="card-history-arrow" :size="15" aria-hidden="true"/>
+      </button>
       <svg v-if="sparkline" class="sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" aria-label="Tendencia reciente de batería"><polyline :points="sparkline"/></svg>
       <label v-if="device.source==='manual'" class="field">Nivel de batería (%)<input type="number" min="0" max="100" :value="device.level.percent" @change="$emit('manual-level',$event)"/></label>
       <div v-if="manualOrder" class="actions">

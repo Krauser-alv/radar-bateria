@@ -59,6 +59,8 @@ pub struct DeviceOptions {
     pub threshold: Option<u8>,
     pub hidden: bool,
     pub stale_days: Option<u8>,
+    #[serde(skip_serializing_if = "crate::battery::Metadata::is_default")]
+    pub battery: crate::battery::Metadata,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -249,6 +251,7 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     pub devices: BTreeMap<String, DeviceOptions>,
     pub tracked: Option<BTreeSet<String>>,
+    pub show_internal_batteries: Option<bool>,
     pub manual_devices: BTreeMap<String, ManualDevice>,
     pub calibrated_devices: BTreeMap<String, HidCalibration>,
     pub shortcut: String,
@@ -285,6 +288,7 @@ impl Default for Settings {
             }],
             devices: BTreeMap::new(),
             tracked: Some(BTreeSet::new()),
+            show_internal_batteries: None,
             manual_devices: BTreeMap::new(),
             calibrated_devices: BTreeMap::new(),
             shortcut: "Ctrl+Alt+B".into(),
@@ -311,6 +315,13 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    pub fn shows_internal(&self, id: &str) -> bool {
+        self.show_internal_batteries.unwrap_or_else(|| {
+            self.tracked.as_ref().is_some_and(|ids| ids.contains(id))
+                || self.tracked.is_none() && self.devices.contains_key(id)
+        })
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let entries: BTreeSet<_> = self.profiles.iter().map(|p| p.id.as_str()).collect();
         let valid = self.version == 4
@@ -345,6 +356,7 @@ impl Settings {
                     && (d.icon.is_empty() || category(&d.icon))
                     && d.threshold.is_none_or(|n| n <= 100)
                     && d.stale_days.is_none_or(|n| n <= 14)
+                    && d.battery.valid(crate::now())
             })
             && (1..=14).contains(&self.stale_days)
             && (2..=60).contains(&self.poll_secs)
@@ -368,6 +380,15 @@ impl Settings {
         self.tracked
             .as_ref()
             .is_none_or(|tracked| tracked.contains(id))
+    }
+
+    #[cfg(windows)]
+    pub fn tracks_automatic_devices(&self) -> bool {
+        self.tracked.as_ref().is_none_or(|tracked| {
+            tracked
+                .iter()
+                .any(|id| !self.manual_devices.contains_key(id))
+        })
     }
 
     pub fn active_shortcut(&self) -> &str {
@@ -474,6 +495,29 @@ pub fn is_low(d: &Device, p: &Profile, options: Option<&DeviceOptions>, was_low:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn tray_keeps_monitoring_hardware_and_legacy_tracking() {
+        let mut settings = Settings::default();
+        assert!(!settings.tracks_automatic_devices());
+        let id = "manual:test".to_string();
+        settings.tracked = Some(BTreeSet::from([id.clone()]));
+        settings.manual_devices.insert(
+            id,
+            ManualDevice {
+                name: "Prueba".into(),
+                category: "other".into(),
+                percent: 50,
+                at: 1,
+            },
+        );
+        assert!(!settings.tracks_automatic_devices());
+        settings.tracked.as_mut().unwrap().insert("xinput:0".into());
+        assert!(settings.tracks_automatic_devices());
+        settings.tracked = None;
+        assert!(settings.tracks_automatic_devices());
+    }
+
     #[test]
     fn active_selector_is_independent_of_overlay_preference() {
         let mut s = Settings::default();

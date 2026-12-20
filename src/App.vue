@@ -1,27 +1,30 @@
 <script setup>
-import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
-import {ArrowLeft,BatteryLow,BatteryMedium,Bluetooth,Plus,RefreshCw,Settings2,X} from 'lucide-vue-next'
+import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Bluetooth,Plus,RefreshCw,Settings2,X} from 'lucide-vue-next'
 import DeviceIcon from './DeviceIcon.vue'
-import History from './History.vue'
-import SetupCalibration from './SetupCalibration.vue'
 import DevicesView from './DevicesView.vue'
-import SettingsView from './SettingsView.vue'
 import WindowBar from './WindowBar.vue'
 import {clone,defaults,levelText,selected,sources} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
+const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
+const History=defineAsyncComponent(()=>import('./History.vue'))
+const SettingsView=defineAsyncComponent(()=>import('./SettingsView.vue'))
+const SetupCalibration=defineAsyncComponent(()=>import('./SetupCalibration.vue'))
 const native=isTauri()
-const nav=[['devices','Dispositivos',BatteryMedium],['discover','Añadir dispositivo',Plus],['settings','Ajustes',Settings2]]
+const nav=[['devices','Dispositivos',BatteryMedium],['discover','Añadir dispositivo',Plus],['health','Salud de batería',Activity],['settings','Ajustes',Settings2]]
 const page=ref('devices')
 const settings=ref(defaults())
-const snapshot=ref({devices:[],known_devices:[],inventory:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
+const snapshot=shallowRef({devices:[],known_devices:[],inventory:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
 const ready=ref(!native),error=ref(''),notice=ref(''),searchPending=ref(false)
 const placementKey=ref('group'),historyRevision=ref(0),shortcutDraft=ref(settings.value.shortcut)
-const cardHistory=ref(null), readingAges=ref({}), setup=ref(null), diagnostic=ref(false)
+const cardHistory=shallowRef(null), readingAges=ref({}), setup=ref(null), diagnostic=ref(false)
 const historyDevice=ref(''),historyDays=ref(30),loadingCardHistory=ref(false)
 const batteryToast=ref(null)
+const healthDevice=ref('')
+let initialSnapshot=true
 const closing=ref(false)
 const documentVisible=ref(!document.hidden), minimized=ref(false)
 const panelVisible=computed(()=>documentVisible.value && !minimized.value)
@@ -40,7 +43,8 @@ const shownDevices=computed(()=>{
   for(const device of snapshot.value.devices){
     devices.set(device.id,receiverOnly(device)?{...device,offline:true}:device)
   }
-  return [...devices.values()].filter(d=>tracked(d.id) && !settings.value.devices[d.id]?.hidden).sort((a,b)=>settings.value.manual_order
+  for(const device of snapshot.value.internal_devices??[]) devices.set(device.id,device)
+  return [...devices.values()].filter(d=>(d.category==='internal' || tracked(d.id)) && !settings.value.devices[d.id]?.hidden).sort((a,b)=>settings.value.manual_order
     ? (rank.get(a.id)??256)-(rank.get(b.id)??256) : Number(!!a.offline)-Number(!!b.offline) || score(a)-score(b))
 })
 const visibleReadings=computed(()=>page.value==='devices' && panelVisible.value
@@ -82,6 +86,10 @@ async function sync(){
   const searchCompleted=result.search_completed>snapshot.value.search_completed
   const cardsWereVisible=showCardHistory.value
   snapshot.value=result
+  if(initialSnapshot && result.health_review){
+    page.value='health'
+  }
+  initialSnapshot=false
   if(searchCompleted){
     historyRevision.value++
     if(cardsWereVisible) void refreshCards()
@@ -201,8 +209,8 @@ async function action(kind,value=null){
       if(kind!=='quit' && !await save()) return
       await invoke('action',{kind,value})
       if(kind!=='quit') await sync()
-    } else if(kind==='demo') snapshot.value.demo=Number(value)
-    else if(kind==='edit' || kind==='stop_edit') snapshot.value.editing=kind==='edit'
+    } else if(kind==='demo') snapshot.value={...snapshot.value,demo:Number(value)}
+    else if(kind==='edit' || kind==='stop_edit') snapshot.value={...snapshot.value,editing:kind==='edit'}
     else if(kind==='preview_low_battery') showBatteryToast({name:'Dispositivo de prueba',level:{percent:Math.min(profile.value.threshold,10)},preview:true})
     return true
   }catch(e){report(e)}
@@ -239,6 +247,10 @@ async function refreshCards(){
     }
   }
 }
+function openHealth(id=''){
+  healthDevice.value=id
+  page.value='health'
+}
 function openHistory(id=''){
   historyDevice.value=id
   const last=cardHistory.value?.last_readings?.[id]
@@ -256,7 +268,10 @@ async function addDevice(device,configuration=null){
     settings.value.calibrated_devices[device.id]={name:device.name,category:device.category,...configuration}
   }
   if(await save()) {
-    if(!native && typeof configuration==='number') snapshot.value.devices.push({...settings.value.manual_devices[device.id],id:device.id,source:'manual',level:{percent:configuration}})
+    if(!native && typeof configuration==='number'){
+      const manual={...settings.value.manual_devices[device.id],id:device.id,source:'manual',level:{percent:configuration}}
+      snapshot.value={...snapshot.value,devices:[...snapshot.value.devices,manual]}
+    }
     page.value='devices'
     if(configuration && typeof configuration==='object') void search()
   }
@@ -276,7 +291,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
     <WindowBar @error="report" @minimized="minimized=$event"/>
     <aside class="sidebar">
       <nav aria-label="Secciones">
-        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='devices' && page==='history')?'page':undefined" @click="page=id">
+        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='devices' && page==='history')?'page':undefined" @click="id==='health'?openHealth():page=id">
           <component :is="icon" :size="18"/>{{title}}
         </button>
       </nav>
@@ -292,7 +307,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
       <DevicesView v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"
-        @open-history="openHistory" @manual-level="changeManual"/>
+        @open-history="openHistory" @open-health="openHealth" @manual-level="changeManual"/>
 
       <template v-else-if="page==='discover'">
         <header class="view-heading">
@@ -320,6 +335,10 @@ async function checkDevice(){diagnostic.value=true;await search()}
           </div>
         </section>
       </template>
+
+      <BatteryHealthView v-else-if="page==='health'" :native="native" :visible="panelVisible && ready"
+        :device="healthDevice" :prefs="prefs" :revision="snapshot.revision" :power-revision="snapshot.power_revision"
+        @option="deviceOption"/>
 
       <template v-else-if="page==='history'">
         <header class="view-heading"><h1>Historial</h1></header>

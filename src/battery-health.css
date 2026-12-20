@@ -1,0 +1,34 @@
+.health-group + .health-group { margin-top: 24px; }
+.health-group > h2 { margin-bottom: 9px; font-size: 15px; }
+.health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; align-items: start; }
+.health-card { margin: 0; min-width: 0; }
+.health-card > summary { display: grid; grid-template-columns: 1fr; gap: 8px; cursor: pointer; list-style: none; border-radius: 4px; }
+.health-card > summary::-webkit-details-marker { display: none; }
+.health-card-title, .health-metric { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.health-card-title strong { margin-inline-end: auto; overflow-wrap: anywhere; }
+.health-card-title .minor-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--surface); color: var(--accent); flex: 0 0 auto; }
+.health-chevron, .health-caption { color: var(--muted); }
+.health-card[open] .health-chevron { transform: rotate(180deg); }
+.health-metric { font-size: 13px; }
+.health-metric strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.health-caption { font-size: 12px; }
+.health-track { margin: 0; }
+.health-track > span { display: block; height: 100%; }
+.health-track[data-condition=good] > span { background: var(--healthy); }
+.health-track[data-condition=moderate] > span { background: var(--accent); }
+.health-track[data-condition=reduced] > span { background: var(--critical); }
+.health-caption[data-direction=down] { color: var(--critical); }
+.health-details { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px; }
+.health-rows { display: grid; gap: 7px; margin: 6px 0 12px; font-size: 12px; }
+.health-rows > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.health-rows dt { color: var(--muted); }
+.health-rows dd { text-align: end; margin: 0; font-variant-numeric: tabular-nums; }
+.health-chart { margin: 0 0 8px; font-size: 12px; }
+.health-chart svg { width: 100%; height: 40px; margin-top: 4px; color: var(--accent); }
+.health-chart polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.health-advice { padding: 9px 10px; margin: 10px 0; border-radius: 7px; background: var(--surface); }
+.health-advice h3 { margin: 0 0 4px; font-size: 12px; }
+.health-advice p { font-size: 12px; }
+.health-advice p + p { margin-top: 5px; }
+.health-settings { margin-top: 10px; }
+.health-settings label { display: grid; gap: 4px; margin-top: 8px; }
