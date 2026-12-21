@@ -8,12 +8,20 @@ on:
       - 'website/audit/stable-upower.py'
       - '.github/workflows/website-stable-captures.yml'
   workflow_dispatch:
+    inputs:
+      language:
+        description: Idioma de las capturas
+        type: choice
+        default: es
+        options: [es, en]
 
 permissions:
   contents: read
 
 jobs:
   stable-webkitgtk:
+    env:
+      RADAR_CAPTURE_LANGUAGE: ${{ inputs.language || 'es' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -53,6 +61,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: radar-1.2.0-linux-capturas
+          name: radar-1.2.0-linux-capturas-${{ env.RADAR_CAPTURE_LANGUAGE }}
           path: stable-screens/
           retention-days: 7

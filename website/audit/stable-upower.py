@@ -1,9 +1,14 @@
 """Private D-Bus fixture for the installed Linux 1.2.0 screenshot audit."""
+import os
 import time
 import dbus
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
+
+def label(es, en):
+    return en if os.environ.get("RADAR_CAPTURE_LANGUAGE") == "en" else es
+
 
 SERVICE = "org.freedesktop.UPower"
 ROOT = "/org/freedesktop/UPower"
@@ -36,10 +41,10 @@ class PowerService(dbus.service.Object):
         fixtures = [
             ("battery_BAT0","Batería principal",2,80,50,50,5,True),
             ("battery_BAT1","Batería secundaria",2,50,30,50,2,True),
-            ("gaming_input_Xbox","Mando Xbox",12,19,0,1,2,False),
-            ("headset_G733","Audífonos inalámbricos",17,82,0,1,2,False),
-            ("mouse_Radar","Ratón inalámbrico",5,55,0,1,2,False),
-            ("keyboard_Radar","Teclado inalámbrico",6,74,0,1,2,False),
+            ("gaming_input_Xbox",label("Mando Xbox", "Xbox controller"),12,19,0,1,2,False),
+            ("headset_G733",label("Audífonos inalámbricos", "Wireless headset"),17,82,0,1,2,False),
+            ("mouse_Radar",label("Ratón inalámbrico", "Wireless mouse"),5,55,0,1,2,False),
+            ("keyboard_Radar",label("Teclado inalámbrico", "Wireless keyboard"),6,74,0,1,2,False),
         ]
         self.devices = [PowerDevice(bus, ROOT+"/devices/"+f[0], *f[1:]) for f in fixtures]
         self.display = PowerDevice(bus, ROOT+"/devices/DisplayDevice","Sistema",2,69,80,100,2,True)

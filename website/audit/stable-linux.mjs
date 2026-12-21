@@ -6,18 +6,21 @@ import { DatabaseSync } from 'node:sqlite'
 const [application, output, command] = process.argv.slice(2)
 const directory = resolve(output)
 const data = join(dirname(resolve(application)),'Volt-data')
+const language = process.env.RADAR_CAPTURE_LANGUAGE || 'es'
+assert.ok(['es','en'].includes(language))
+const labelFor = (es,en) => language === 'en' ? en : es
 const fixtures = [
-  ['gaming_input_Xbox','Mando Xbox','controller'],
-  ['headset_G733','Audífonos inalámbricos','headset'],
-  ['mouse_Radar','Ratón inalámbrico','mouse'],
-  ['keyboard_Radar','Teclado inalámbrico','keyboard'],
+  ['gaming_input_Xbox',labelFor('Mando Xbox','Xbox controller'),'controller'],
+  ['headset_G733',labelFor('Audífonos inalámbricos','Wireless headset'),'headset'],
+  ['mouse_Radar',labelFor('Ratón inalámbrico','Wireless mouse'),'mouse'],
+  ['keyboard_Radar',labelFor('Teclado inalámbrico','Wireless keyboard'),'keyboard'],
 ].map(([path, name, category])=>['upower:/org/freedesktop/UPower/devices/'+path,name,category])
 const pause = ms => new Promise(r=>setTimeout(r,ms))
 if (command==='prepare') {
   await mkdir(directory,{recursive:true})
   await mkdir(data)
   await writeFile(join(data,'settings.json'),JSON.stringify({
-    version:4, language:'es', update_prompt_seen:true, tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
+    version:4, language, update_prompt_seen:true, tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
     shortcut_enabled:false, migrated:true, reduce_motion:true,
   }))
   const db=new DatabaseSync(join(data,'history.sqlite3'))
@@ -81,26 +84,26 @@ const save=async(name)=>{
 try {
   await wait('Boolean(document.querySelector(".shell"))')
   await webdriver('POST',base+'/window/rect',{x:0,y:0,width:1366,height:768})
-  for(const [theme,label] of [['dark','Oscuro'],['light','Claro']]){
-    await nav('Ajustes','settings')
+  for(const [theme,label] of [['dark',labelFor('Oscuro','Dark')],['light',labelFor('Claro','Light')]]){
+    await nav(labelFor('Ajustes','Settings'),'settings')
     await wait('Boolean(document.querySelector(".settings-layout"))')
     assert.equal(await click('button',label),true)
     await wait(`document.querySelector('.shell').dataset.theme===${JSON.stringify(theme)}`)
     await save('settings-'+theme)
-    await nav('Dispositivos','devices')
+    await nav(labelFor('Dispositivos','Devices'),'devices')
     await wait('document.querySelectorAll(".device-card").length===4')
     assert.equal(await run('document.title.includes("pruebas")'),false)
     await save('devices-'+theme)
-    await nav('Salud de batería','health')
+    await nav(labelFor('Salud de batería','Battery health'),'health')
     await wait('Boolean(document.querySelector("#health-internal")) && document.querySelectorAll(".health-card").length===6')
-    assert.equal(await run('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Ejemplos simulados")'),false)
+    assert.equal(await run(`[...document.querySelectorAll("button")].some(b=>b.textContent.trim()===${JSON.stringify(labelFor('Ejemplos simulados','Simulated examples'))})`),false)
     await save('health-'+theme)
-    await nav('Ajustes','settings')
+    await nav(labelFor('Ajustes','Settings'),'settings')
     await wait('Boolean(document.querySelector(".settings-details summary"))')
-    assert.equal(await click('.settings-details summary','Datos y almacenamiento'),true)
-    assert.equal(await click('button','Abrir historial'),true)
+    assert.equal(await click('.settings-details summary',labelFor('Datos y almacenamiento','Data and storage')),true)
+    assert.equal(await click('button',labelFor('Abrir historial','Open history')),true)
     await wait('document.querySelector(".shell").dataset.view==="history" && Boolean(document.querySelector(".workspace select")?.options.length>1)')
-    await run(`(()=>{const list=document.querySelector('.workspace select');const option=[...list.options].find(o=>o.textContent.includes('Audífonos'));if(option){list.value=option.value;list.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
+    await run(`(()=>{const list=document.querySelector('.workspace select');const option=[...list.options].find(o=>o.textContent.includes(${JSON.stringify(fixtures[1][1])}));if(option){list.value=option.value;list.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
     await wait('Boolean(document.querySelector(".workspace .chart"))').catch(()=>{})
     await save('history-'+theme)
   }
