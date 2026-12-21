@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{c_char, c_int, c_void, CStr, CString},
+    io::{BufWriter, Write},
     path::Path,
     ptr,
 };
@@ -113,6 +114,7 @@ pub struct HistoryView {
     pub estimate: Option<Estimate>,
     pub hours: f64,
     pub sessions: usize,
+    pub total_points: usize,
 }
 
 #[derive(Serialize)]
@@ -189,21 +191,93 @@ impl Drop for History {
 impl History {
     pub fn open(path: &Path) -> Result<Self, String> {
         let mut history = Self::connect(path, false)?;
-        history.query("PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;")?;
-        // Schema setup is idempotent and atomic for both old and empty databases.
-        history.query("BEGIN IMMEDIATE;
-            CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL,
-            session INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, kind TEXT NOT NULL, level INTEGER NOT NULL, charging INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS readings_device_time ON readings(device, at);
-            CREATE INDEX IF NOT EXISTS readings_time ON readings(at);
-            CREATE TABLE IF NOT EXISTS device_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); COMMIT;")?;
+        history.query("PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF;")?;
+        history.migrate_schema(path)?;
+        history.query("PRAGMA journal_mode=WAL")?;
         history.seq = history
             .query("SELECT MAX(COALESCE(MAX(id),0),COALESCE(MAX(session),0)) FROM readings")?
             .first()
             .and_then(|r| r[0].parse().ok())
             .unwrap_or(0);
         Ok(history)
+    }
+
+    const SCHEMA_VERSION: u32 = 2;
+
+    fn version(&self) -> Result<u32, String> {
+        self.query("PRAGMA user_version")?
+            .first()
+            .and_then(|row| row.first())
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| crate::i18n::tr("data.migration_error").into())
+    }
+
+    fn check_integrity(&self) -> Result<(), String> {
+        if self.query("PRAGMA quick_check")? != [["ok".to_owned()]] {
+            return Err(crate::i18n::tr("history.backup_invalid").into());
+        }
+        Ok(())
+    }
+
+    fn migrate_schema(&self, path: &Path) -> Result<(), String> {
+        let version = self.version()?;
+        if version > Self::SCHEMA_VERSION {
+            return Err(crate::i18n::tr("data.future_schema").into());
+        }
+        if version == Self::SCHEMA_VERSION {
+            return Ok(());
+        }
+        let existing = !self
+            .query("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1")?
+            .is_empty();
+        let backup_dir = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .filter(|_| path != Path::new(":memory:") && existing)
+            .map(|dir| dir.join("backups"));
+        let result = (|| {
+            self.query("BEGIN IMMEDIATE")?;
+            if self.version()? != version {
+                return Err(crate::i18n::tr("data.migration_error").into());
+            }
+            if let Some(folder) = &backup_dir {
+                // The writer lock prevents changes between the verified snapshot and migration.
+                let source = Self::open_reader(path)?;
+                source.check_integrity()?;
+                std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+                let destination = crate::backup::unique_path(folder, "schema");
+                source.copy_to(&destination, None)?;
+                crate::data::mark_backup(folder.parent().unwrap_or(folder));
+            }
+            if version < 1 {
+                self.query("CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL,
+                    session INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, kind TEXT NOT NULL, level INTEGER NOT NULL, charging INTEGER NOT NULL);
+                    CREATE INDEX IF NOT EXISTS readings_device_time ON readings(device, at);
+                    CREATE INDEX IF NOT EXISTS readings_time ON readings(at);
+                    PRAGMA user_version=1;")?;
+            }
+            if version < 2 {
+                self.query("CREATE TABLE IF NOT EXISTS device_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);
+                    PRAGMA user_version=2;")?;
+            }
+            self.query("SELECT id,device,name,source,session,at,until,kind,level,charging FROM readings LIMIT 0;
+                SELECT id,name,category FROM device_catalog LIMIT 0;
+                SELECT id,json FROM preferences LIMIT 0;")?;
+            self.query("COMMIT")?;
+            Ok::<(), String>(())
+        })();
+        if let Err(error) = result {
+            let _ = self.query("ROLLBACK");
+            return Err(format!(
+                "{} ({error})",
+                crate::i18n::tr("data.migration_error")
+            ));
+        }
+        if let Some(folder) = backup_dir {
+            crate::backup::prune_automatic(&folder, "schema-", 3);
+        }
+        Ok(())
     }
 
     #[cfg(not(feature = "custom-protocol"))]
@@ -316,6 +390,10 @@ impl History {
     }
 
     pub fn backup_to(&self, path: &Path, settings: &Settings) -> Result<(), String> {
+        self.copy_to(path, Some(settings))
+    }
+
+    pub fn copy_to(&self, path: &Path, settings: Option<&Settings>) -> Result<(), String> {
         // Reserve a unique file; the SQLite backup API includes committed WAL data.
         std::fs::File::create_new(path).map_err(|error| error.to_string())?;
         let result: Result<(), String> = (|| {
@@ -332,7 +410,10 @@ impl History {
             if step != 101 || finish != 0 {
                 return Err(destination.error());
             }
-            destination.save_preferences(settings)?;
+            if let Some(settings) = settings {
+                destination.save_preferences(settings)?;
+            }
+            destination.check_integrity()?;
             destination.query("PRAGMA journal_mode=DELETE")?;
             drop(destination);
             std::fs::OpenOptions::new()
@@ -355,6 +436,9 @@ impl History {
         let db = Self::open_reader(path).map_err(|_| invalid())?;
         db.query("PRAGMA trusted_schema=OFF")
             .map_err(|_| invalid())?;
+        if db.version().map_err(|_| invalid())? > Self::SCHEMA_VERSION {
+            return Err(crate::i18n::tr("data.future_schema").into());
+        }
         if db.query("PRAGMA quick_check").map_err(|_| invalid())? != vec![vec!["ok".to_string()]] {
             return Err(invalid());
         }
@@ -376,7 +460,16 @@ impl History {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn restore_readings(&mut self, path: &Path) -> Result<(), String> {
+        self.restore(path, None).map(|_| ())
+    }
+
+    pub fn restore(
+        &mut self,
+        path: &Path,
+        settings: Option<&Settings>,
+    ) -> Result<Vec<KnownDevice>, String> {
         Self::validate_backup(path)?;
         let source = path
             .to_str()
@@ -386,35 +479,45 @@ impl History {
             "ATTACH DATABASE {} AS radar_backup",
             quote(source)
         ))?;
-        let result: Result<(), String> = (|| {
+        let result: Result<(Vec<KnownDevice>, i64), String> = (|| {
             self.query("BEGIN IMMEDIATE")?;
-            let invalid = self.query("SELECT 1 FROM radar_backup.readings WHERE typeof(device)!='text' OR length(device)>256 OR typeof(name)!='text' OR length(name)>256 OR typeof(source)!='text' OR length(source)>64 OR typeof(session)!='integer' OR session<1 OR typeof(at)!='integer' OR at<0 OR typeof(until)!='integer' OR until<at OR kind NOT IN ('tier','percent') OR typeof(level)!='integer' OR level<0 OR (kind='tier' AND level>3) OR level>100 OR charging NOT IN (0,1) LIMIT 1")?;
+            let invalid = self.query("SELECT 1 FROM radar_backup.readings WHERE typeof(device)!='text' OR length(device)>256 OR typeof(name)!='text' OR length(name)>256 OR typeof(source)!='text' OR length(source)>64 OR typeof(session)!='integer' OR session<1 OR session>9007199254740991 OR typeof(at)!='integer' OR at<0 OR typeof(until)!='integer' OR until<at OR kind NOT IN ('tier','percent') OR typeof(level)!='integer' OR level<0 OR (kind='tier' AND level>3) OR level>100 OR charging NOT IN (0,1) LIMIT 1")?;
             if !invalid.is_empty() {
                 return Err(crate::i18n::tr("history.backup_invalid").into());
             }
-            self.query("DELETE FROM readings; INSERT INTO readings(device,name,source,session,at,until,kind,level,charging) SELECT device,name,source,session,at,until,kind,level,charging FROM radar_backup.readings;
+            if settings.is_some() {
+                self.query("DELETE FROM device_catalog")?;
+            }
+            self.query("DELETE FROM readings; INSERT INTO readings(device,name,source,session,at,until,kind,level,charging) SELECT device,name,source,session,at,until,kind,level,charging FROM radar_backup.readings ORDER BY at, id;
                 INSERT OR IGNORE INTO device_catalog(id,name,category) SELECT id,name,category FROM radar_backup.device_catalog WHERE typeof(id)='text' AND length(id)<=256 AND typeof(name)='text' AND length(name)<=256 AND category IN ('controller','mouse','keyboard','headset','other','internal');")?;
+            if let Some(settings) = settings {
+                self.save_preferences(settings)?;
+            }
+            let known = self.known_devices()?;
+            let seq = self
+                .query("SELECT MAX(COALESCE(MAX(id),0),COALESCE(MAX(session),0)) FROM readings")?
+                .first()
+                .and_then(|r| r.first())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
             self.query("COMMIT")?;
-            Ok(())
+            Ok((known, seq))
         })();
         if result.is_err() {
             let _ = self.query("ROLLBACK");
         }
         let detached = self.query("DETACH DATABASE radar_backup");
-        result?;
-        detached?;
+        let (known, seq) = result?;
+        if let Err(error) = detached {
+            eprintln!("{error}");
+        }
         self.active.clear();
-        self.seq = self
-            .query("SELECT MAX(COALESCE(MAX(id),0),COALESCE(MAX(session),0)) FROM readings")?
-            .first()
-            .and_then(|r| r.first())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1);
+        self.seq = seq;
         self.health_revision += 1;
         self.health_versions.clear();
         self.health_version_floor = self.health_revision;
         self.health_erase_epoch = self.health_revision;
-        Ok(())
+        Ok(known)
     }
 
     pub fn load_preferences(&self) -> Result<Option<Settings>, String> {
@@ -432,6 +535,33 @@ impl History {
             quote(&json)
         ))?;
         Ok(())
+    }
+
+    pub fn retention_impact(&self, cutoff: u64) -> Result<crate::data::Impact, String> {
+        let rows = self.query(&format!(
+            "SELECT COUNT(*), COUNT(DISTINCT device) FROM readings WHERE until < {cutoff}"
+        ))?;
+        Self::impact(rows)
+    }
+
+    pub fn storage_counts(&self) -> Result<crate::data::Impact, String> {
+        Self::impact(self.query("SELECT (SELECT COUNT(*) FROM readings), (SELECT COUNT(*) FROM (SELECT id FROM device_catalog UNION SELECT device FROM readings))")?)
+    }
+
+    fn impact(rows: Vec<Vec<String>>) -> Result<crate::data::Impact, String> {
+        let row = rows
+            .first()
+            .ok_or(crate::i18n::tr("native.history_unavailable"))?;
+        Ok(crate::data::Impact {
+            readings: row
+                .first()
+                .and_then(|v| v.parse().ok())
+                .ok_or(crate::i18n::tr("native.history_unavailable"))?,
+            devices: row
+                .get(1)
+                .and_then(|v| v.parse().ok())
+                .ok_or(crate::i18n::tr("native.history_unavailable"))?,
+        })
     }
 
     pub fn record(&mut self, devices: &[Device], now: u64, retention: u16) -> Result<(), String> {
@@ -695,20 +825,22 @@ impl History {
             FROM readings WHERE until>={since}{filter} ORDER BY at,id"
             ))?
             .into_iter()
-            .filter_map(|r| {
-                Some(Point {
-                    device: r[0].clone(),
-                    name: r[1].clone(),
-                    source: r[2].clone(),
-                    session: r[3].parse().ok()?,
-                    at: r[4].parse().ok()?,
-                    until: r[5].parse().ok()?,
-                    kind: r[6].clone(),
-                    level: r[7].parse().ok()?,
-                    charging: r[8] == "1",
-                })
-            })
+            .filter_map(Self::point)
             .collect())
+    }
+
+    fn point(r: Vec<String>) -> Option<Point> {
+        Some(Point {
+            device: r[0].clone(),
+            name: r[1].clone(),
+            source: r[2].clone(),
+            session: r[3].parse().ok()?,
+            at: r[4].parse().ok()?,
+            until: r[5].parse().ok()?,
+            kind: r[6].clone(),
+            level: r[7].parse().ok()?,
+            charging: r[8] == "1",
+        })
     }
 
     pub fn active_card_series(&self, devices: &[Device]) -> BTreeMap<String, CardSeries> {
@@ -752,42 +884,158 @@ impl History {
         Ok(())
     }
 
+    pub fn active_history_session(&self, device: Option<&str>) -> Option<i64> {
+        self.active
+            .get(device?)
+            .filter(|active| !active.split_next)
+            .map(|active| active.session)
+    }
+
+    #[cfg(test)]
     pub fn view(&self, device: Option<&str>, since: u64) -> Result<HistoryView, String> {
+        self.panel_view(device, since, self.active_history_session(device))
+    }
+
+    fn history_filter(device: Option<&str>, since: u64) -> String {
+        let filter = device
+            .map(|id| format!(" AND device={}", quote(id)))
+            .unwrap_or_default();
+        format!("until>={since}{filter}")
+    }
+
+    pub fn panel_view(
+        &self,
+        device: Option<&str>,
+        since: u64,
+        active: Option<i64>,
+    ) -> Result<HistoryView, String> {
         let devices = self
             .query("SELECT device,MAX(name) FROM readings GROUP BY device ORDER BY MAX(name)")?
             .into_iter()
             .map(|r| (r[0].clone(), r[1].clone()))
             .collect();
-        let filter = device
-            .map(|id| format!(" AND device={}", quote(id)))
-            .unwrap_or_default();
-        let points = self.points(&filter, since)?;
-        let sessions = points
-            .iter()
-            .map(|p| p.session)
-            .collect::<BTreeSet<_>>()
-            .len();
-        let hours = points
-            .iter()
-            .filter(|p| !p.charging)
-            .map(|p| p.until.saturating_sub(p.at.max(since)))
-            .sum::<u64>() as f64
-            / 3600.0;
-        let estimate = device
-            .and_then(|id| self.active.get(id))
-            .filter(|active| !active.split_next)
-            .and_then(|active| {
-                predict(&points)
-                    .filter(|_| points.last().is_some_and(|p| p.session == active.session))
-            });
+        let filter = Self::history_filter(device, since);
+        let totals = self.query(&format!(
+            "SELECT COUNT(*), COUNT(DISTINCT session),
+             TOTAL(CASE WHEN charging=0 THEN MAX(0,until-MAX(at,{since})) ELSE 0 END)
+             FROM readings WHERE {filter}"
+        ))?;
+        let totals = &totals[0];
+        let total_points = totals[0].parse().unwrap_or_default();
+        let sessions = totals[1].parse().unwrap_or_default();
+        let hours = totals[2].parse::<f64>().unwrap_or_default() / 3600.0;
+        let limit = if device.is_some() { 1200 } else { 15 };
+        let mut points: Vec<_> = self
+            .query(&format!(
+                "SELECT device,name,source,session,at,until,kind,level,charging
+             FROM readings WHERE {filter} ORDER BY at DESC,id DESC LIMIT {limit}"
+            ))?
+            .into_iter()
+            .filter_map(Self::point)
+            .collect();
+        points.reverse();
+        let estimate =
+            if active.is_some() && points.last().is_some_and(|p| Some(p.session) == active) {
+                if total_points > points.len() {
+                    let filter = format!(" AND device={}", quote(device.unwrap_or_default()));
+                    predict(&self.points(&filter, since)?)
+                } else {
+                    predict(&points)
+                }
+            } else {
+                None
+            };
         Ok(HistoryView {
             points,
             devices,
             estimate,
             hours,
             sessions,
+            total_points,
         })
     }
+
+    pub fn export_csv(&self, device: Option<&str>, since: u64, path: &Path) -> Result<(), String> {
+        let parent = path
+            .parent()
+            .ok_or(crate::i18n::tr("history.backup_invalid"))?;
+        let temporary = crate::backup::unique_path(parent, ".radar-csv").with_extension("tmp");
+        let file = std::fs::File::create_new(&temporary).map_err(csv_error)?;
+        let result = self
+            .write_csv(device, since, file)
+            .and_then(|_| crate::native::move_file(&temporary, path).map_err(csv_error));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        result
+    }
+
+    fn write_csv(
+        &self,
+        device: Option<&str>,
+        since: u64,
+        file: std::fs::File,
+    ) -> Result<(), String> {
+        let filter = Self::history_filter(device, since);
+        let sql = CString::new(format!(
+            "SELECT device,name,source,session,strftime('%Y-%m-%dT%H:%M:%fZ',at,'unixepoch'),
+             strftime('%Y-%m-%dT%H:%M:%fZ',until,'unixepoch'),kind,level,
+             CASE WHEN charging=1 THEN 'sí' ELSE 'no' END FROM readings
+             WHERE {filter} ORDER BY at,id"
+        ))
+        .map_err(csv_error)?;
+        let mut statement = ptr::null_mut();
+        if unsafe { sqlite3_prepare_v2(self.db, sql.as_ptr(), -1, &mut statement, ptr::null_mut()) }
+            != 0
+        {
+            return Err(self.error());
+        }
+        let statement = Statement(statement);
+        let mut output = BufWriter::new(file);
+        write!(
+            output,
+            "\u{feff}Dispositivo,Nombre,Fuente,Sesión,Inicio UTC,Fin UTC,Tipo,Nivel,Cargando"
+        )
+        .map_err(csv_error)?;
+        loop {
+            match unsafe { sqlite3_step(statement.0) } {
+                100 => {
+                    output.write_all(b"\r\n").map_err(csv_error)?;
+                    for index in 0..9 {
+                        if index != 0 {
+                            output.write_all(b",").map_err(csv_error)?;
+                        }
+                        csv_cell(&mut output, statement.text(index)).map_err(csv_error)?;
+                    }
+                }
+                101 => break,
+                _ => return Err(self.error()),
+            }
+        }
+        output.flush().map_err(csv_error)?;
+        output.get_ref().sync_all().map_err(csv_error)
+    }
+}
+
+fn csv_error(error: impl std::fmt::Display) -> String {
+    format!(
+        "{} ({error})",
+        crate::i18n::text("No se pudo guardar el CSV.", "The CSV could not be saved.")
+    )
+}
+
+fn csv_cell(output: &mut impl Write, value: &str) -> std::io::Result<()> {
+    output.write_all(b"\"")?;
+    if value.starts_with(['\t', '\r', '\n', ' ', '=', '+', '-', '@']) {
+        output.write_all(b"'")?;
+    }
+    let mut fragments = value.split('"');
+    output.write_all(fragments.next().unwrap_or_default().as_bytes())?;
+    for fragment in fragments {
+        output.write_all(b"\"\"")?;
+        output.write_all(fragment.as_bytes())?;
+    }
+    output.write_all(b"\"")
 }
 
 fn quantile(data: &[f64], q: f64) -> f64 {
@@ -797,6 +1045,56 @@ fn quantile(data: &[f64], q: f64) -> f64 {
     let low = index.floor() as usize;
     let high = index.ceil() as usize;
     sorted[low] + (sorted[high] - sorted[low]) * (index - low as f64)
+}
+
+// A Fenwick tree counts each rate in the chronological training prefix.
+struct TrainingQuantiles {
+    values: Vec<f64>,
+    counts: Vec<usize>,
+}
+
+impl TrainingQuantiles {
+    fn new(data: &[f64]) -> Self {
+        let mut values = data.to_vec();
+        values.sort_by(f64::total_cmp);
+        values.dedup();
+        let counts = vec![0; values.len() + 1];
+        Self { values, counts }
+    }
+
+    fn insert(&mut self, value: f64) {
+        let mut index = self
+            .values
+            .binary_search_by(|v| v.total_cmp(&value))
+            .unwrap()
+            + 1;
+        while index < self.counts.len() {
+            self.counts[index] += 1;
+            index += index & index.wrapping_neg();
+        }
+    }
+
+    fn select(&self, mut rank: usize) -> f64 {
+        let mut index = 0;
+        let mut step = 1 << self.values.len().ilog2();
+        while step != 0 {
+            let next = index + step;
+            if next < self.counts.len() && self.counts[next] <= rank {
+                rank -= self.counts[next];
+                index = next;
+            }
+            step >>= 1;
+        }
+        self.values[index]
+    }
+
+    fn quantile(&self, count: usize, q: f64) -> f64 {
+        let index = (count - 1) as f64 * q;
+        let low = index.floor() as usize;
+        let lower = self.select(low);
+        let upper = self.select(index.ceil() as usize);
+        lower + (upper - lower) * (index - low as f64)
+    }
 }
 
 fn recent_battery_time(points: &[Point]) -> Option<BatteryTime> {
@@ -925,12 +1223,15 @@ fn predict(points: &[Point]) -> Option<Estimate> {
     }
     let mut errors = Vec::new();
     let mut hits = 0;
-    for (i, actual) in data.iter().enumerate().skip(3) {
-        let train = &data[..i];
-        errors.push((quantile(train, 0.5) - actual).abs());
-        if (quantile(train, 0.1)..=quantile(train, 0.9)).contains(actual) {
-            hits += 1;
+    let mut training = TrainingQuantiles::new(&data);
+    for (i, &actual) in data.iter().enumerate() {
+        if i >= 3 {
+            errors.push((training.quantile(i, 0.5) - actual).abs());
+            if (training.quantile(i, 0.1)..=training.quantile(i, 0.9)).contains(&actual) {
+                hits += 1;
+            }
         }
+        training.insert(actual);
     }
     Some(Estimate {
         low_minutes: ((low - elapsed) / 60.0).floor() as u64,
@@ -947,6 +1248,150 @@ fn predict(points: &[Point]) -> Option<Estimate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture_dir() -> std::path::PathBuf {
+        let path = crate::backup::unique_path(&std::env::temp_dir(), "radar-db-fixture");
+        std::fs::create_dir(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn migration_preserves_original_snapshot_and_rejects_future_versions() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        {
+            let old = History::connect(&path, false).unwrap();
+            old.query("CREATE TABLE readings(id INTEGER PRIMARY KEY,device TEXT,name TEXT,source TEXT,session INTEGER,at INTEGER,until INTEGER,kind TEXT,level INTEGER,charging INTEGER);
+                INSERT INTO readings VALUES(1,'dev','Saved','ble',1,100,120,'percent',75,0);").unwrap();
+        }
+        {
+            let migrated = History::open(&path).unwrap();
+            assert_eq!(migrated.version().unwrap(), History::SCHEMA_VERSION);
+            assert_eq!(migrated.view(None, 0).unwrap().points.len(), 1);
+            let backup = std::fs::read_dir(dir.join("backups"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let original = History::open_reader(&backup).unwrap();
+            assert_eq!(original.version().unwrap(), 0);
+            original.check_integrity().unwrap();
+            assert_eq!(
+                original.query("SELECT level FROM readings").unwrap(),
+                [["75"]]
+            );
+            migrated.query("PRAGMA user_version=99").unwrap();
+        }
+        assert!(History::open(&path).is_err());
+        let later = History::open_reader(&path).unwrap();
+        assert_eq!(later.version().unwrap(), 99);
+        assert_eq!(later.query("SELECT level FROM readings").unwrap(), [["75"]]);
+        drop(later);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interrupted_migration_rolls_back_ddl_and_keeps_the_verified_backup() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        {
+            let old = History::connect(&path, false).unwrap();
+            old.query("CREATE TABLE device_catalog (invalid_column TEXT); INSERT INTO device_catalog VALUES('keep');").unwrap();
+        }
+        assert!(History::open(&path).is_err());
+        let original = History::open_reader(&path).unwrap();
+        assert_eq!(original.version().unwrap(), 0);
+        assert_eq!(
+            original
+                .query("SELECT invalid_column FROM device_catalog")
+                .unwrap(),
+            [["keep"]]
+        );
+        assert!(original.query("SELECT id FROM readings").is_err());
+        assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+        drop(original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn migration_halts_when_backup_storage_is_unavailable() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        let old = History::connect(&path, false).unwrap();
+        old.query("CREATE TABLE readings(id INTEGER PRIMARY KEY,device TEXT,name TEXT,source TEXT,session INTEGER,at INTEGER,until INTEGER,kind TEXT,level INTEGER,charging INTEGER);
+            INSERT INTO readings VALUES(1,'dev','Saved','ble',1,100,120,'percent',75,0)").unwrap();
+        drop(old);
+        // An inaccessible backup location takes the same failure path as a failed write.
+        std::fs::write(dir.join("backups"), "blocked").unwrap();
+        assert!(History::open(&path).is_err());
+        let original = History::open_reader(&path).unwrap();
+        assert_eq!(original.version().unwrap(), 0);
+        assert_eq!(
+            original.query("SELECT level FROM readings").unwrap(),
+            [["75"]]
+        );
+        assert!(original.query("SELECT json FROM preferences").is_err());
+        drop(original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finite_retention_preview_matches_cleanup_without_mutating_before_confirmation() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        db.query(
+            "INSERT INTO readings VALUES(1,'a','Alpha','ble',1,100,120,'percent',50,0),
+            (2,'a','Alpha','ble',1,125,130,'percent',49,0),
+            (3,'b','Beta','ble',2,200,210,'percent',47,0),
+            (4,'c','Gamma','ble',3,220,230,'percent',46,0)",
+        )
+        .unwrap();
+        let cutoff = 211;
+        let preview = db.retention_impact(cutoff).unwrap();
+        assert_eq!((preview.readings, preview.devices), (3, 2));
+        db.record(&[], cutoff + 7 * 86400, 0).unwrap();
+        assert_eq!(db.storage_counts().unwrap().readings, 4);
+        db.record(&[], cutoff + 7 * 86400, 7).unwrap();
+        assert_eq!(db.storage_counts().unwrap().readings, 1);
+        assert_eq!(db.view(None, 0).unwrap().points[0].device, "c");
+    }
+
+    #[test]
+    fn full_restore_commits_preferences_catalog_and_readings_together() {
+        let dir = fixture_dir();
+        let path = dir.join("backup.sqlite3");
+        let restored = Settings {
+            language: crate::i18n::Preference::En,
+            retention: 730,
+            ..Settings::default()
+        };
+        let source = History::open(Path::new(":memory:")).unwrap();
+        source
+            .query(
+                "INSERT INTO device_catalog VALUES('restored','Saved','mouse');
+            INSERT INTO readings VALUES(1,'restored','Saved','ble',1,100,120,'percent',67,0)",
+            )
+            .unwrap();
+        source.backup_to(&path, &restored).unwrap();
+        let mut target = History::open(Path::new(":memory:")).unwrap();
+        target
+            .query("INSERT INTO device_catalog VALUES('previous','Previous','other')")
+            .unwrap();
+        let invalid = Settings {
+            retention: 2,
+            ..restored.clone()
+        };
+        assert!(target.restore(&path, Some(&invalid)).is_err());
+        assert_eq!(target.known_devices().unwrap()[0].id, "previous");
+        assert_eq!(target.storage_counts().unwrap().readings, 0);
+        let devices = target.restore(&path, Some(&restored)).unwrap();
+        assert_eq!(devices[0].id, "restored");
+        assert_eq!(target.storage_counts().unwrap().readings, 1);
+        let prefs = target.load_preferences().unwrap().unwrap();
+        assert_eq!(prefs.language, crate::i18n::Preference::En);
+        assert_eq!(prefs.retention, 730);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn old_database_preserves_history_preferences_and_catalog_and_erases_derived_metrics() {
@@ -1034,28 +1479,80 @@ mod tests {
     }
 
     #[test]
-    fn health_query_streams_a_large_history() {
-        let history = History::open(Path::new(":memory:")).unwrap();
-        let count = 25_000;
-        history.query(&format!(
-            "WITH RECURSIVE cycle(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM cycle WHERE id<{count}),
-             readings_sample(delta,duration,level) AS (VALUES (10,10,82),(30,500,80),(540,500,70),(1050,10,60))
-             INSERT INTO readings (device,name,source,session,at,until,kind,level,charging)
-             SELECT 'big','Prueba','usb',id,id*2000+delta,id*2000+delta+duration,'percent',level,0
-             FROM cycle CROSS JOIN readings_sample")).unwrap();
-        let start = std::time::Instant::now();
-        let result = history
-            .health_analyses(&BTreeMap::from([("big".into(), 0)]), 0, 60_000_000)
-            .unwrap()
-            .remove("big")
-            .unwrap()
-            .summarize(None);
-        println!(
-            "100 000 lecturas SQLite agrupadas: {:.1} ms",
-            start.elapsed().as_secs_f64() * 1000.0
-        );
-        assert_eq!(result.valid_sessions, count);
-        assert_eq!(result.chart.len(), 12);
+    fn health_and_history_remain_bounded_at_half_and_one_million_readings() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        let history = History::open(&path).unwrap();
+        for (first, count) in [(1, 125_000), (125_001, 250_000)] {
+            history.query(&format!(
+                "WITH RECURSIVE cycle(id) AS (SELECT {first} UNION ALL SELECT id+1 FROM cycle WHERE id<{count}),
+                readings_sample(delta,duration,level) AS (VALUES (10,10,82),(30,500,80),(540,500,70),(1050,10,60))
+                INSERT INTO readings (device,name,source,session,at,until,kind,level,charging)
+                SELECT 'big','Prueba','usb',id,id*2000+delta,id*2000+delta+duration,'percent',level,0
+                FROM cycle CROSS JOIN readings_sample")).unwrap();
+            let reader = History::open_reader(&path).unwrap();
+            reader.begin_read().unwrap();
+            let start = std::time::Instant::now();
+            let result = reader
+                .health_analyses(&BTreeMap::from([("big".into(), 0)]), 0, 600_000_000)
+                .unwrap()
+                .remove("big")
+                .unwrap()
+                .summarize(None);
+            let health = start.elapsed();
+            assert_eq!(result.valid_sessions, count);
+            assert_eq!(result.chart.len(), 12);
+            let start = std::time::Instant::now();
+            let panel = reader.panel_view(Some("big"), 0, None).unwrap();
+            println!(
+                "{} rows: Health {:.1} ms, History {:.1} ms",
+                count * 4,
+                health.as_secs_f64() * 1000.0,
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            assert_eq!(panel.total_points, count * 4);
+            assert_eq!(panel.sessions, count);
+            assert_eq!(panel.points.len(), 1200);
+            assert!((panel.hours - count as f64 * 1020.0 / 3600.0).abs() < 1e-8);
+            assert_eq!(reader.panel_view(None, 0, None).unwrap().points.len(), 15);
+        }
+        drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn streaming_export_keeps_the_full_selection_and_escapes_formula_cells() {
+        let dir = fixture_dir();
+        let path = dir.join("readings.csv");
+        let db = History::open(Path::new(":memory:")).unwrap();
+        db.query(
+            "INSERT INTO readings VALUES(1,'device','=SUM(1)','ble',1,100,120,'percent',75,0),
+            (2,'other','Other','ble',2,100,120,'percent',77,0)",
+        )
+        .unwrap();
+        db.export_csv(Some("device"), 101, &path).unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        assert!(csv.starts_with('\u{feff}'));
+        assert_eq!(csv.lines().count(), 2);
+        assert!(csv.contains("\"'=SUM(1)\""));
+        assert!(csv.contains("1970-01-01T00:01:40.000Z"));
+        assert!(!csv.contains("Other"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn training_quantiles_match_direct_sorting_with_ties() {
+        let readings = [20.0, 10.0, 25.0, 10.0, 30.0, 20.0, 10.0, 33.0];
+        let mut tree = TrainingQuantiles::new(&readings);
+        for (index, value) in readings.iter().copied().enumerate() {
+            tree.insert(value);
+            for q in [0.1, 0.5, 0.9] {
+                assert_eq!(
+                    tree.quantile(index + 1, q),
+                    quantile(&readings[..=index], q)
+                );
+            }
+        }
     }
 
     #[test]

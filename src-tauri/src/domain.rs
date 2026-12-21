@@ -246,6 +246,7 @@ impl Profile {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub check_updates: bool,
+    pub update_prompt_seen: bool,
     pub language: crate::i18n::Preference,
     pub version: u8,
     pub enabled: bool,
@@ -282,6 +283,7 @@ impl Default for Settings {
         Self {
             version: 4,
             check_updates: false,
+            update_prompt_seen: false,
             language: crate::i18n::Preference::default(),
             enabled: true,
             active: "gaming".into(),
@@ -367,7 +369,7 @@ impl Settings {
             && (10..=60).contains(&self.poll_devices_secs)
             && self.device_order.len() <= 256
             && self.device_order.iter().all(|id| safe(id, 256))
-            && (self.retention == 0 || (7..=365).contains(&self.retention))
+            && (self.retention == 0 || (7..=730).contains(&self.retention))
             && (self.shortcut.is_empty() || shortcut(&self.shortcut).is_some());
         valid
             .then_some(())

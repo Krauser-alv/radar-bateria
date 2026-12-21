@@ -145,7 +145,7 @@ onMounted(async()=>{
         catch(e){report(e)}
       }
       const panel=getCurrentWebviewWindow()
-      for(const [event,listener] of [['volt-exit-request',flushPanelExit],['volt-change',()=>sync().catch(report)]]){
+      for(const [event,listener] of [['volt-exit-request',flushPanelExit],['volt-change',()=>{if(panelVisible.value) void sync().catch(report)}]]){
         const stop=await panel.listen(event,listener)
         if(!mounted){stop();return}
         listeners.push(stop)
@@ -306,6 +306,13 @@ async function checkDevice(){diagnostic.value=true;await search()}
       </div>
       <p v-if="error || snapshot.message || snapshot.diagnostic?.upower_error" class="feedback error" role="alert">{{error || snapshot.message || snapshot.diagnostic?.upower_error}}</p>
       <p v-if="notice" class="feedback" role="status">{{notice}}</p>
+      <div v-if="native && ready && !settings.update_prompt_seen && !settings.check_updates" class="feedback update-consent">
+        <p>{{t('updates.consent')}}</p>
+        <div class="actions">
+          <button @click="settings.update_prompt_seen=true;settings.check_updates=true">{{t('updates.enable')}}</button>
+          <button @click="settings.update_prompt_seen=true">{{t('updates.decline')}}</button>
+        </div>
+      </div>
       <div v-if="snapshot.updates?.available && page!=='settings'" class="feedback" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button @click="page='settings'">{{t('updates.releases')}}</button></div>
       <DevicesView v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
@@ -345,12 +352,12 @@ async function checkDevice(){diagnostic.value=true;await search()}
 
       <template v-else-if="page==='history'">
         <header class="view-heading"><h1>{{t('ui.historial')}}</h1></header>
-        <History :native="native" :enabled="settings.history" :on-error="report" :revision="historyRevision" :initial-device="historyDevice" :initial-days="historyDays"/>
+        <History :native="native" :visible="panelVisible" :enabled="settings.history" :on-error="report" :revision="historyRevision" :initial-device="historyDevice" :initial-days="historyDays"/>
       </template>
 
       <SettingsView v-else v-model:placement-key="placementKey" v-model:shortcut-draft="shortcutDraft"
         :settings="settings" :profile="profile" :snapshot="snapshot" :selectable-devices="selectableDevices" :ready="ready"
-        :native="native" :searching="searching" :diagnostic="diagnostic" :prefs="prefs" :action="action"
+        :native="native" :searching="searching" :flush="save" :reload="sync" :diagnostic="diagnostic" :prefs="prefs" :action="action"
         @check-device="checkDevice" @open-history="openHistory()" @notice="notice=$event"/>
       </div>
     </main>

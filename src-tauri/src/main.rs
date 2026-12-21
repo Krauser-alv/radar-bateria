@@ -2,6 +2,7 @@
 
 mod backup;
 mod battery;
+mod data;
 mod device_catalog;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
 mod devices;
@@ -697,7 +698,13 @@ pub fn show_panel(app: &AppHandle) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || match window {
             Ok(_) => show_panel(&handle),
-            Err(e) => native::startup_error(&format!("{APP_NAME} no pudo abrir el panel. {e}")),
+            Err(e) => native::startup_error(&format!(
+                "{} {e}",
+                i18n::text(
+                    "Radar de Batería no pudo abrir el panel.",
+                    "Radar de Batería could not open the panel."
+                )
+            )),
         });
     });
 }
@@ -932,6 +939,9 @@ fn preferences(
             return Err(i18n::tr("native.settings_changed").into());
         }
         let old = m.settings.clone();
+        if data::reduction(old.retention, settings.retention) {
+            return Err(i18n::tr("data.preview_required").into());
+        }
         let new_shortcut = settings.active_shortcut().to_owned();
         let old_shortcut = old.active_shortcut();
         if new_shortcut != old_shortcut {
@@ -1085,6 +1095,8 @@ fn action(
         "stop_edit" => stop_edit(app),
         "toggle" => toggle(app),
         "check_updates" => updates::request(app, true),
+        "skip_update" => updates::dismiss(app, true)?,
+        "remind_update" => updates::dismiss(app, false)?,
         "open_releases" => native::open_releases(&window)?,
         #[cfg(target_os = "linux")]
         "compact_indicator" => {
@@ -1184,26 +1196,92 @@ fn start_drag(app: &AppHandle, key: &str, x: i32, y: i32) {
         });
     }
 }
-#[tauri::command]
-fn history_view(
-    state: State<Shared>,
-    device: Option<String>,
-    days: u16,
-) -> Result<HistoryView, String> {
-    let m = state.model.lock().unwrap();
-    let db = m
-        .history
-        .as_ref()
-        .ok_or(i18n::tr("native.history_unavailable"))?;
-    db.view(
-        device.as_deref(),
-        now().saturating_sub(u64::from(days.clamp(1, 365)) * 86400),
-    )
+fn history_since(days: u16) -> u64 {
+    now().saturating_sub(u64::from(days.clamp(1, 365)) * 86400)
 }
 
 #[tauri::command]
-fn export_history_csv(window: WebviewWindow, contents: String) -> Result<bool, String> {
-    native::save_history_csv(&window, &contents)
+async fn history_view(
+    app: AppHandle,
+    device: Option<String>,
+    days: u16,
+) -> Result<HistoryView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Shared>();
+        let path = state.model.lock().unwrap().dir.join("history.sqlite3");
+        let reader = History::open_reader(&path)?;
+        let (active, epoch) = {
+            let model = state.model.lock().unwrap();
+            let db = model
+                .history
+                .as_ref()
+                .ok_or(i18n::tr("native.history_unavailable"))?;
+            reader.begin_read()?;
+            (
+                db.active_history_session(device.as_deref()),
+                db.health_erase_epoch(),
+            )
+        };
+        let view = reader.panel_view(device.as_deref(), history_since(days), active)?;
+        drop(reader);
+        let model = state.model.lock().unwrap();
+        if model
+            .history
+            .as_ref()
+            .is_none_or(|db| db.health_erase_epoch() != epoch)
+        {
+            return Err(i18n::text(
+                "El historial cambió. Inténtalo de nuevo.",
+                "History changed. Try again.",
+            )
+            .into());
+        }
+        Ok(view)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn export_history_csv(
+    window: WebviewWindow,
+    device: Option<String>,
+    days: u16,
+) -> Result<bool, String> {
+    let app = window.app_handle().clone();
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = send.send(native::choose_history_csv(&window));
+    })
+    .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = receive.recv().map_err(|error| error.to_string())?? else {
+            return Ok(false);
+        };
+        if !path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"))
+        {
+            return Err(i18n::text(
+                "Elige un archivo con extensión .csv.",
+                "Choose a file with the .csv extension.",
+            )
+            .into());
+        }
+        let state = app.state::<Shared>();
+        let source = {
+            let model = state.model.lock().unwrap();
+            if model.history.is_none() {
+                return Err(i18n::tr("native.history_unavailable").into());
+            }
+            model.dir.join("history.sqlite3")
+        };
+        History::open_reader(&source)?.export_csv(device.as_deref(), history_since(days), &path)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Serialize)]
@@ -1315,7 +1393,10 @@ fn history_action(
             }
             let device = device
                 .filter(|id| m.settings.tracks(id) && m.known_devices.contains_key(id))
-                .ok_or("Elige un dispositivo en seguimiento para registrar el cambio.")?;
+                .ok_or(i18n::text(
+                    "Elige un dispositivo en seguimiento para registrar el cambio.",
+                    "Select a tracked device to record the change.",
+                ))?;
             let mut settings = m.settings.clone();
             let battery = &mut settings.devices.entry(device.clone()).or_default().battery;
             battery.cells_changed = None;
@@ -1770,6 +1851,7 @@ fn main() {
     let result = tauri::Builder::default()
         .manage(panel::Lifecycle::default())
         .manage(updates::Updates::default())
+        .manage(data::Actions::default())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             card_history,
@@ -1782,6 +1864,11 @@ fn main() {
             health_view::battery_health,
             history_action,
             export_history_csv,
+            data::retention_preview,
+            data::apply_retention,
+            data::cancel_retention,
+            data::storage_info,
+            data::open_data_folder,
             backup::history_backup
         ])
         .setup(move |app| {
@@ -1809,6 +1896,7 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             i18n::activate(i18n::Preference::System);
             let (mut settings, mut message) = storage::load(&dir);
+            i18n::activate(settings.language);
             #[cfg(not(feature = "custom-protocol"))]
             if app_review
                 && !dir.join("settings.json").exists()
@@ -1828,7 +1916,7 @@ fn main() {
             }
             let history = History::open(&dir.join("history.sqlite3"))
                 .map_err(|e| {
-                    message = Some(format!("Historial: {e}"));
+                    message = Some(format!("{}: {e}", i18n::tr("ui.historial")));
                 })
                 .ok();
             #[cfg(not(feature = "custom-protocol"))]
@@ -1849,10 +1937,16 @@ fn main() {
                         db_preferences = true;
                     }
                     Ok(None) => {}
-                    Err(error) => message = Some(format!("Preferencias SQLite: {error}")),
+                    Err(error) => {
+                        message = Some(format!(
+                            "{}: {error}",
+                            i18n::text("Preferencias SQLite", "SQLite preferences")
+                        ))
+                    }
                 }
             }
             i18n::activate(settings.language);
+            app.state::<updates::Updates>().load(&dir);
             let host = native::Host::new(app.handle().clone())?;
             if let Err(e) = native::hotkey(&host, "", settings.active_shortcut()) {
                 message = Some(e);
@@ -1963,6 +2057,8 @@ fn main() {
             }
             builder.build(app)?;
             native::watch_activation(activation, app.handle().clone());
+            refresh_native_language(app.handle());
+            updates::maybe_check(app.handle());
             #[cfg(target_os = "linux")]
             hud::watch_display(app.handle());
             if !std::env::args().any(|a| a == "--tray") {
@@ -1992,6 +2088,12 @@ fn main() {
             }
             _ => {}
         }),
-        Err(e) => native::startup_error(&format!("{APP_NAME} no pudo iniciar. {e}")),
+        Err(e) => native::startup_error(&format!(
+            "{} {e}",
+            i18n::text(
+                "Radar de Batería no pudo iniciar.",
+                "Radar de Batería could not start."
+            )
+        )),
     }
 }

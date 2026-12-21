@@ -15,10 +15,20 @@ pub fn load(dir: &Path) -> (Settings, Option<String>) {
                 let backup = dir.join(format!("settings-recovery-{}.json", crate::now()));
                 let message = match fs::rename(path, &backup) {
                     Ok(()) => format!(
-                        "{error} Se recuperaron los ajustes iniciales. Copia: {}.",
+                        "{error} {} {}.",
+                        crate::i18n::text(
+                            "Se recuperaron los ajustes iniciales. Copia:",
+                            "Default settings were recovered. Backup:"
+                        ),
                         backup.file_name().unwrap_or_default().to_string_lossy()
                     ),
-                    Err(_) => format!("{error} Se recuperaron los ajustes iniciales en memoria."),
+                    Err(_) => format!(
+                        "{error} {}",
+                        crate::i18n::text(
+                            "Se recuperaron los ajustes iniciales en memoria.",
+                            "Default settings were recovered in memory."
+                        )
+                    ),
                 };
                 (Settings::default(), Some(message))
             }

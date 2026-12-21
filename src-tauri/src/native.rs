@@ -1,13 +1,12 @@
 use crate::geometry::{Rect, Screen};
 use std::{
     ffi::OsString,
-    io::Write,
     mem::size_of,
     os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, POINT,
@@ -138,37 +137,15 @@ pub fn choose_history_backup(
     )
 }
 
-pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
-    let Some(path) = choose_file(
+pub fn choose_history_csv(window: &WebviewWindow) -> Result<Option<PathBuf>, String> {
+    choose_file(
         window,
         crate::i18n::tr("native.export_history"),
         "CSV (*.csv)\0*.csv\0",
         "csv",
         "Radar-de-Bateria-historial.csv",
         false,
-    )?
-    else {
-        return Ok(false);
-    };
-    let temporary = path.with_file_name(format!(
-        ".radar-{}-{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    let mut file = std::fs::File::create_new(&temporary)
-        .map_err(|e| format!("No se pudo guardar el CSV: {e}"))?;
-    let written = file
-        .write_all(contents.as_bytes())
-        .and_then(|_| file.sync_all());
-    drop(file);
-    if let Err(error) = written.and_then(|_| move_file(&temporary, &path)) {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(format!("No se pudo guardar el CSV: {error}"));
-    }
-    Ok(true)
+    )
 }
 
 pub fn round_panel_corners(window: &WebviewWindow) {
@@ -571,19 +548,19 @@ pub fn startup_error(text: &str) {
 }
 
 pub fn open_releases_from_app(app: &AppHandle) -> Result<(), String> {
-    use tauri::Manager;
     let window = app.get_webview_window("main");
-    open_releases_link(window.as_ref().and_then(hwnd).unwrap_or(null_mut()))
+    let url = app.state::<crate::updates::Updates>().link();
+    open_releases_link(window.as_ref().and_then(hwnd).unwrap_or(null_mut()), &url)
 }
 pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
-    open_releases_link(hwnd(window).unwrap_or(null_mut()))
+    open_releases_from_app(window.app_handle())
 }
-fn open_releases_link(owner: HWND) -> Result<(), String> {
+fn open_releases_link(owner: HWND, url: &str) -> Result<(), String> {
     let result = unsafe {
         ShellExecuteW(
             owner,
             wide("open").as_ptr(),
-            wide(crate::updates::RELEASES).as_ptr(),
+            wide(url).as_ptr(),
             null(),
             null(),
             1,
@@ -594,4 +571,43 @@ fn open_releases_link(owner: HWND) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+pub fn open_data_folder(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let target: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            wide("open").as_ptr(),
+            target.as_ptr(),
+            null(),
+            null(),
+            1,
+        )
+    };
+    if result as usize <= 32 {
+        Err(crate::i18n::tr("data.folder_error").into())
+    } else {
+        Ok(())
+    }
+}
+
+pub fn notify_update(_: &AppHandle, version: &str) {
+    use windows::{
+        core::HSTRING,
+        Data::Xml::Dom::XmlDocument,
+        UI::Notifications::{ToastNotification, ToastNotificationManager},
+    };
+    let xml = XmlDocument::new().and_then(|doc|{
+        let markup=format!("<toast><visual><binding template=\"ToastGeneric\"><text>Radar de Batería</text><text>{}</text></binding></visual></toast>",
+            crate::i18n::tr("updates.available").replace("{version}",version));
+        doc.LoadXml(&HSTRING::from(markup))?;
+        Ok(doc)
+    });
+    let _ = xml.and_then(|doc| {
+        let toast = ToastNotification::CreateToastNotification(&doc)?;
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from("dev.krauser.volt"))?
+            .Show(&toast)
+    });
 }

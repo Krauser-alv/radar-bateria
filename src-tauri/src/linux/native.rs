@@ -32,7 +32,11 @@ pub fn instance() -> Option<Instance> {
         }
         Err(error) => {
             startup_error(&format!(
-                "No se pudo reservar la instancia de Radar: {error}"
+                "{} ({error})",
+                crate::i18n::text(
+                    "No se pudo reservar la instancia de Radar.",
+                    "Radar could not reserve its application instance."
+                )
             ));
             None
         }
@@ -119,18 +123,13 @@ pub fn choose_history_backup(
     )
 }
 
-pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
-    let Some(path) = choose_file(
+pub fn choose_history_csv(window: &WebviewWindow) -> Result<Option<std::path::PathBuf>, String> {
+    choose_file(
         window,
         crate::i18n::tr("native.save_history"),
         "historial-radar.csv",
         false,
-    )?
-    else {
-        return Ok(false);
-    };
-    fs::write(path, contents).map_err(|error| error.to_string())?;
-    Ok(true)
+    )
 }
 
 pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
@@ -161,11 +160,54 @@ pub fn startup_error(text: &str) {
     eprintln!("{text}");
 }
 
-pub fn open_releases_from_app(_: &AppHandle) -> Result<(), String> {
-    gio::AppInfo::launch_default_for_uri(crate::updates::RELEASES, None::<&gio::AppLaunchContext>)
+pub fn open_releases_from_app(app: &AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let url = app.state::<crate::updates::Updates>().link();
+    gio::AppInfo::launch_default_for_uri(&url, None::<&gio::AppLaunchContext>)
         .map_err(|error| error.to_string())
 }
 pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
     use tauri::Manager;
     open_releases_from_app(window.app_handle())
+}
+
+pub fn open_data_folder(path: &Path) -> Result<(), String> {
+    use gio::prelude::*;
+    let uri = gio::File::for_path(path).uri();
+    gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>)
+        .map_err(|error| format!("{} ({error})", crate::i18n::tr("data.folder_error")))
+}
+
+pub fn notify_update(_: &AppHandle, version: &str) {
+    use gio::glib::{variant::ToVariant, Variant};
+    let text = crate::i18n::tr("updates.available").replace("{version}", version);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+            return;
+        };
+        let mut hints = std::collections::BTreeMap::new();
+        hints.insert("urgency", 0u8.to_variant());
+        let args = (
+            "Radar de Batería",
+            0u32,
+            "battery",
+            "Radar de Batería",
+            text,
+            Vec::<String>::new(),
+            hints,
+            6000i32,
+        )
+            .to_variant();
+        let _ = bus.call_sync(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "Notify",
+            Some(&args),
+            None,
+            gio::DBusCallFlags::NONE,
+            3000,
+            gio::Cancellable::NONE,
+        );
+    });
 }

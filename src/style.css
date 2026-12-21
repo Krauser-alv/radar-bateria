@@ -471,3 +471,11 @@ nav button { min-height: 39px; }
 
 .locale-select { min-width: 0; max-width: 100%; }
 .platform-note { color: var(--muted); padding: 10px 16px; margin: 0; font-size: 12px; border-bottom: 1px solid var(--border); }
+
+.data-summary dl { display: grid; gap: 6px; margin: 0; }
+.data-summary dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.data-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.update-consent > p { margin-block: 0 6px; }
+.update-summary > div { min-width: 0; }
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }

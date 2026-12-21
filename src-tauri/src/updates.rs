@@ -1,14 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::{
+    fs,
+    path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const MAX_RESPONSE: usize = 256 * 1024;
+const CHECK_PERIOD: u64 = 86400;
+const RETRY_PERIOD: u64 = 30;
 pub const RELEASES: &str = "https://github.com/Krauser-alv/radar-bateria/releases";
 const API_PATH: &str = "/repos/Krauser-alv/radar-bateria/releases/latest";
+const DOWNLOADS: &str = "https://github.com/Krauser-alv/radar-bateria/releases/download/";
 
 #[derive(Clone, Default, Serialize)]
 pub struct View {
@@ -16,52 +21,459 @@ pub struct View {
     pub checked: bool,
     pub failed: bool,
     pub available: Option<String>,
+    pub last_check: Option<u64>,
+    pub last_notified: Option<String>,
+    pub skipped: Option<String>,
+    pub remind_after: Option<u64>,
+    pub incompatible: bool,
+    pub notes: Option<String>,
+    pub distribution: &'static str,
+    pub package: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+struct DiskState {
+    last_attempt: Option<u64>,
+    last_check: Option<u64>,
+    last_notified: Option<String>,
+    skipped: Option<String>,
+    reminder: Option<Reminder>,
+    cached: Option<Offer>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Reminder {
+    version: String,
+    after: u64,
 }
 
 #[derive(Default)]
 pub struct Updates {
     state: Mutex<State>,
 }
+
 #[derive(Default)]
 struct State {
-    last_attempt: Option<Instant>,
-    view: View,
+    file: Option<PathBuf>,
+    disk: DiskState,
+    checking: bool,
+    failed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Offer {
+    version: String,
+    notes: String,
+    files: Vec<Asset>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Asset {
+    platform: String,
+    arch: String,
+    format: String,
+    file: String,
+    url: String,
 }
 
 #[derive(Deserialize)]
-struct Release {
+struct GitHubRelease {
     tag_name: String,
     html_url: String,
     draft: bool,
     prerelease: bool,
+    body: Option<String>,
+    #[serde(default)]
+    assets: Vec<GitHubAsset>,
+}
+#[derive(Deserialize)]
+struct GitHubAsset {
+    name: String,
+    browser_download_url: String,
+    state: String,
+    size: u64,
+}
+
+// Public website contract, schemaVersion=1 (dist/data/latest.json).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WebsiteLatest {
+    schema_version: u32,
+    stable: String,
+    release: WebsiteRelease,
+}
+#[derive(Deserialize)]
+struct WebsiteRelease {
+    version: String,
+    url: String,
+    preview: bool,
+    notes: Vec<WebsiteNote>,
+    assets: Vec<Asset>,
+}
+#[derive(Deserialize)]
+struct WebsiteNote {
+    text: String,
 }
 
 fn version(value: &str) -> Option<[u32; 3]> {
-    let mut parts = value.strip_prefix('v').unwrap_or(value).split('.');
-    let nums = [
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    ];
+    let mut parts = value.split('.');
+    let mut nums = [0; 3];
+    for number in &mut nums {
+        let text = parts.next()?;
+        if text.is_empty()
+            || !text.bytes().all(|byte| byte.is_ascii_digit())
+            || text.len() > 1 && text.starts_with('0')
+        {
+            return None;
+        }
+        *number = text.parse().ok()?;
+    }
     parts.next().is_none().then_some(nums)
 }
 
-fn available(data: &[u8], current: &str) -> Result<Option<String>, String> {
-    let release: Release = serde_json::from_slice(data).map_err(|e| e.to_string())?;
-    let next = version(&release.tag_name).ok_or("invalid version")?;
-    let current = version(current).ok_or("invalid current version")?;
-    if release.draft
-        || release.prerelease
-        || release.html_url != format!("{RELEASES}/tag/{}", release.tag_name)
+fn classify(tag: &str, file: &str, url: &str) -> Option<Asset> {
+    let release = tag.strip_prefix('v')?;
+    version(release)?;
+    if !file
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        || url != format!("{DOWNLOADS}{tag}/{file}")
     {
+        return None;
+    }
+    let suffix = file.strip_prefix(&format!("Radar-de-Bateria-{release}-"))?;
+    let (platform, arch, format) = if let Some(windows) = suffix.strip_prefix("Windows-") {
+        let (arch, ending) = windows.split_once('-')?;
+        let format = match ending {
+            "Setup.exe" => "setup",
+            "Portable.exe" => "portable-exe",
+            "Portable.zip" => "portable-zip",
+            _ => return None,
+        };
+        if !["x64", "x86", "arm64"].contains(&arch) {
+            return None;
+        }
+        ("windows", arch, format)
+    } else {
+        let (arch, extension) = suffix.strip_prefix("Linux-")?.split_once('.')?;
+        if !["x86_64", "aarch64"].contains(&arch) {
+            return None;
+        }
+        let format = match extension {
+            "deb" => "deb",
+            "rpm" => "rpm",
+            "AppImage" | "appimage" => "appimage",
+            _ => return None,
+        };
+        ("linux", arch, format)
+    };
+    Some(Asset {
+        platform: platform.into(),
+        arch: arch.into(),
+        format: format.into(),
+        file: file.into(),
+        url: url.into(),
+    })
+}
+
+fn normalize_notes(s: &str) -> String {
+    s.lines()
+        .take(20)
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .take(1800)
+        .collect()
+}
+
+fn github(data: &[u8]) -> Result<Offer, String> {
+    let release: GitHubRelease = serde_json::from_slice(data).map_err(|error| error.to_string())?;
+    let tag = release.tag_name.as_str();
+    let version = tag
+        .strip_prefix('v')
+        .filter(|v| version(v).is_some())
+        .ok_or("invalid tag")?;
+    if release.draft || release.prerelease || release.html_url != format!("{RELEASES}/tag/{tag}") {
         return Err("invalid release".into());
     }
-    Ok((next > current).then(|| release.tag_name.trim_start_matches('v').to_owned()))
+    Ok(Offer {
+        version: version.into(),
+        notes: normalize_notes(release.body.as_deref().unwrap_or_default()),
+        files: release
+            .assets
+            .into_iter()
+            .filter(|asset| asset.state == "uploaded" && asset.size > 0)
+            .filter_map(|asset| classify(tag, &asset.name, &asset.browser_download_url))
+            .collect(),
+    })
+}
+
+// Tested against the v1 website shape. The independent GitHub transport remains active
+// while the website has no published endpoint.
+#[allow(dead_code)]
+fn website(data: &[u8]) -> Result<Offer, String> {
+    let payload: WebsiteLatest = serde_json::from_slice(data).map_err(|error| error.to_string())?;
+    let release = payload.release;
+    let tag = format!("v{}", release.version);
+    if payload.schema_version != 1
+        || payload.stable != release.version
+        || release.preview
+        || version(&release.version).is_none()
+        || release.url != format!("{RELEASES}/tag/{tag}")
+    {
+        return Err("invalid web catalog".into());
+    }
+    Ok(Offer {
+        version: release.version,
+        notes: normalize_notes(
+            &release
+                .notes
+                .into_iter()
+                .map(|n| n.text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        files: release
+            .assets
+            .into_iter()
+            .filter_map(|asset| {
+                let valid = classify(&tag, &asset.file, &asset.url)?;
+                (valid.platform == asset.platform
+                    && valid.arch == asset.arch
+                    && valid.format == asset.format)
+                    .then_some(valid)
+            })
+            .collect(),
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Target {
+    platform: &'static str,
+    arch: &'static str,
+    distribution: &'static str,
+}
+
+fn target() -> Target {
+    use std::sync::OnceLock;
+    static TARGET: OnceLock<Target> = OnceLock::new();
+    *TARGET.get_or_init(|| {
+        let arch = std::env::consts::ARCH;
+        #[cfg(windows)]
+        {
+            let arch = match arch {
+                "x86_64" => "x64",
+                "aarch64" => "arm64",
+                other => other,
+            };
+            let distribution = if std::env::args().any(|arg| arg == "--portable") {
+                "portable"
+            } else {
+                "setup"
+            };
+            Target {
+                platform: "windows",
+                arch,
+                distribution,
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let distribution = if std::env::var_os("APPIMAGE").is_some() {
+                "appimage"
+            } else {
+                "unknown"
+            };
+            Target {
+                platform: "linux",
+                arch,
+                distribution,
+            }
+        }
+    })
+}
+
+impl Offer {
+    fn compatible(&self, target: Target) -> Vec<&Asset> {
+        self.files
+            .iter()
+            .filter(|asset| asset.platform == target.platform && asset.arch == target.arch)
+            .collect()
+    }
+    fn preferred(&self, target: Target) -> Option<&Asset> {
+        let compatible = self.compatible(target);
+        let preferred = match target.distribution {
+            "portable" => ["portable-zip", "portable-exe"].as_slice(),
+            "setup" => ["setup"].as_slice(),
+            "appimage" => ["appimage"].as_slice(),
+            "deb" => ["deb"].as_slice(),
+            "rpm" => ["rpm"].as_slice(),
+            _ => return None,
+        };
+        preferred.iter().find_map(|format| {
+            compatible
+                .iter()
+                .copied()
+                .find(|asset| asset.format == *format)
+        })
+    }
+    fn newer_than(&self, current: &str) -> bool {
+        matches!((version(&self.version),version(current)),(Some(next),Some(current)) if next>current)
+    }
+}
+
+impl DiskState {
+    fn visible<'a>(&'a self, target: Target, now: u64) -> Option<&'a Offer> {
+        self.cached.as_ref().filter(|offer| {
+            offer.newer_than(CURRENT)
+                && !offer.compatible(target).is_empty()
+                && self.skipped.as_deref() != Some(offer.version.as_str())
+                && self.reminder.as_ref().is_none_or(|reminder| {
+                    reminder.version != offer.version || now >= reminder.after
+                })
+        })
+    }
+    fn due(&self, now: u64, manual: bool) -> bool {
+        self.last_attempt.is_none_or(|last| {
+            now.saturating_sub(last) >= if manual { RETRY_PERIOD } else { CHECK_PERIOD }
+        })
+    }
 }
 
 impl Updates {
+    pub fn load(&self, dir: &Path) {
+        let file = dir.join("updates.json");
+        let mut state = self.state.lock().unwrap();
+        let mut disk: DiskState = fs::metadata(&file)
+            .ok()
+            .filter(|meta| meta.len() <= MAX_RESPONSE as u64)
+            .and_then(|_| fs::read(&file).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if let Some(offer) = disk.cached.as_mut() {
+            let tag = format!("v{}", offer.version);
+            offer.notes = normalize_notes(&offer.notes);
+            offer.files = offer
+                .files
+                .iter()
+                .filter_map(|asset| classify(&tag, &asset.file, &asset.url))
+                .collect();
+        }
+        state.file = Some(file);
+        state.disk = disk;
+    }
     pub fn view(&self) -> View {
-        self.state.lock().unwrap().view.clone()
+        let state = self.state.lock().unwrap();
+        let target = target();
+        let offer = state.disk.visible(target, crate::now());
+        View {
+            checking: state.checking,
+            checked: state.disk.last_check.is_some(),
+            failed: state.failed,
+            available: offer.map(|o| o.version.clone()),
+            last_check: state.disk.last_check,
+            last_notified: state.disk.last_notified.clone(),
+            skipped: state.disk.skipped.clone(),
+            remind_after: state.disk.reminder.as_ref().map(|r| r.after),
+            incompatible: state
+                .disk
+                .cached
+                .as_ref()
+                .is_some_and(|o| o.newer_than(CURRENT) && o.compatible(target).is_empty()),
+            notes: offer
+                .map(|o| o.notes.clone())
+                .filter(|text| !text.is_empty()),
+            distribution: target.distribution,
+            package: offer
+                .and_then(|o| o.preferred(target))
+                .map(|asset| asset.file.clone()),
+        }
+    }
+    pub fn link(&self) -> String {
+        let state = self.state.lock().unwrap();
+        let target = target();
+        if let Some(offer) = state.disk.visible(target, crate::now()) {
+            if let Some(file) = offer.preferred(target) {
+                return file.url.clone();
+            }
+            return format!("{RELEASES}/tag/v{}", offer.version);
+        }
+        RELEASES.into()
+    }
+}
+
+impl State {
+    fn save(&mut self, next: DiskState) -> Result<(), String> {
+        let path = self.file.as_ref().ok_or("update storage unavailable")?;
+        let temp = path.with_extension("tmp");
+        let result = (|| {
+            use std::io::Write;
+            let mut output = fs::File::create(&temp)?;
+            serde_json::to_writer(&mut output, &next)?;
+            output.flush()?;
+            output.sync_all()?;
+            drop(output);
+            crate::native::move_file(&temp, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result.map_err(|error| error.to_string())?;
+        self.disk = next;
+        Ok(())
+    }
+}
+
+pub fn dismiss(app: &AppHandle, skip: bool) -> Result<(), String> {
+    let state = app.state::<Updates>();
+    let mut state = state.state.lock().unwrap();
+    let Some(offer) = state.disk.visible(target(), crate::now()) else {
+        return Ok(());
+    };
+    let mut next = state.disk.clone();
+    if skip {
+        next.skipped = Some(offer.version.clone());
+        next.reminder = None;
+    } else {
+        next.reminder = Some(Reminder {
+            version: offer.version.clone(),
+            after: crate::now() + CHECK_PERIOD,
+        });
+    }
+    state
+        .save(next)
+        .map_err(|error| format!("{} ({error})", crate::i18n::tr("updates.save_failed")))?;
+    drop(state);
+    crate::refresh_native_language(app);
+    crate::changed(app);
+    Ok(())
+}
+
+fn notification(app: &AppHandle, state: &mut State, mut next: DiskState) {
+    let now = crate::now();
+    let notice = next.visible(target(), now).and_then(|offer| {
+        let reminder = next
+            .reminder
+            .as_ref()
+            .is_some_and(|r| r.version == offer.version && now >= r.after);
+        (reminder || next.last_notified.as_deref() != Some(offer.version.as_str()))
+            .then(|| offer.version.clone())
+    });
+    if let Some(version) = notice.as_ref() {
+        next.last_notified = Some(version.clone());
+        next.reminder = None;
+    }
+    match state.save(next) {
+        Ok(()) => {
+            if let Some(version) = notice {
+                let handle = app.clone();
+                let _ =
+                    app.run_on_main_thread(move || crate::native::notify_update(&handle, &version));
+            }
+        }
+        Err(_) => state.failed = true,
     }
 }
 
@@ -69,32 +481,42 @@ pub fn request(app: &AppHandle, manual: bool) {
     let state = app.state::<Updates>();
     {
         let mut state = state.state.lock().unwrap();
-        let interval = if manual {
-            Duration::from_secs(30)
-        } else {
-            Duration::from_secs(86400)
-        };
-        if state.view.checking || state.last_attempt.is_some_and(|at| at.elapsed() < interval) {
+        let now = crate::now();
+        if state.checking || !state.disk.due(now, manual) {
             return;
         }
-        state.last_attempt = Some(Instant::now());
-        state.view.checking = true;
-        state.view.failed = false;
+        let mut next = state.disk.clone();
+        next.last_attempt = Some(now);
+        if state.save(next).is_err() {
+            state.failed = true;
+            return;
+        }
+        state.checking = true;
+        state.failed = false;
     }
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = fetch().and_then(|bytes| available(&bytes, CURRENT));
+        let result = fetch()
+            .or_else(|error| {
+                if error.starts_with("HTTP 4") {
+                    return Err(error);
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                fetch()
+            })
+            .and_then(|bytes| github(&bytes));
         {
             let updates = handle.state::<Updates>();
             let mut state = updates.state.lock().unwrap();
-            state.view.checking = false;
+            state.checking = false;
             match result {
-                Ok(release) => {
-                    state.view.checked = true;
-                    state.view.available = release;
-                    state.view.failed = false;
+                Ok(offer) => {
+                    let mut next = state.disk.clone();
+                    next.last_check = Some(crate::now());
+                    next.cached = Some(offer);
+                    notification(&handle, &mut state, next);
                 }
-                Err(_) => state.view.failed = true,
+                Err(_) => state.failed = true,
             }
         }
         crate::refresh_native_language(&handle);
@@ -104,14 +526,32 @@ pub fn request(app: &AppHandle, manual: bool) {
 }
 
 pub fn maybe_check(app: &AppHandle) {
-    if app
+    let reminder_shown = {
+        let updates = app.state::<Updates>();
+        let mut state = updates.state.lock().unwrap();
+        let now = crate::now();
+        if state.disk.reminder.as_ref().is_some_and(|r| r.after <= now)
+            && state.disk.visible(target(), now).is_some()
+        {
+            let next = state.disk.clone();
+            notification(app, &mut state, next);
+            state.disk.reminder.is_none()
+        } else {
+            false
+        }
+    };
+    if reminder_shown {
+        crate::refresh_native_language(app);
+        crate::changed(app);
+    }
+    let enabled = app
         .state::<crate::Shared>()
         .model
         .lock()
         .unwrap()
         .settings
-        .check_updates
-    {
+        .check_updates;
+    if enabled {
         request(app, false);
     }
 }
@@ -243,7 +683,10 @@ fn fetch() -> Result<Vec<u8>, String> {
         .send(&message, gio::Cancellable::NONE)
         .map_err(|e| e.to_string())?;
     if message.status() != soup::Status::Ok {
-        return Err("HTTP error".into());
+        return Err(format!(
+            "HTTP {}",
+            gio::glib::translate::IntoGlib::into_glib(message.status())
+        ));
     }
     let mut bytes = Vec::new();
     loop {
@@ -264,46 +707,89 @@ fn fetch() -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn json(tag: &str, url: &str, draft: bool, prerelease: bool) -> Vec<u8> {
-        serde_json::to_vec(&serde_json::json!({"tag_name":tag,"html_url":url,"draft":draft,"prerelease":prerelease})).unwrap()
+
+    fn offer(version: &str, platform: &str) -> Offer {
+        let tag = format!("v{version}");
+        let file = format!("Radar-de-Bateria-{version}-{platform}");
+        let url = format!("{DOWNLOADS}{tag}/{file}");
+        github(&serde_json::to_vec(&serde_json::json!({
+            "tag_name":tag,"html_url":format!("{RELEASES}/tag/{tag}"),"draft":false,
+            "prerelease":false,"body":"Notas","assets":[{"name":file,"browser_download_url":url,"state":"uploaded","size":101}]
+        })).unwrap()).unwrap()
     }
+
     #[test]
-    fn detects_only_newer_stable_releases_from_the_official_repository() {
+    fn restart_keeps_the_24_hour_interval_and_manual_rate_limit() {
+        let state = DiskState {
+            last_attempt: Some(100_000),
+            ..DiskState::default()
+        };
+        let disk: DiskState =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert!(!disk.due(99_999, false));
+        assert!(!disk.due(186_399, false));
+        assert!(disk.due(186_400, false));
+        assert!(!disk.due(100_029, true));
+        assert!(disk.due(100_030, true));
+    }
+
+    #[test]
+    fn missing_package_added_after_publication_and_skipped_version() {
+        let target = Target {
+            platform: "windows",
+            arch: "x64",
+            distribution: "setup",
+        };
+        let mut disk = DiskState {
+            cached: Some(offer("1.2.1", "Linux-x86_64.deb")),
+            ..DiskState::default()
+        };
+        assert!(disk.visible(target, 0).is_none());
+        disk.cached = Some(offer("1.2.1", "Windows-x64-Setup.exe"));
         assert_eq!(
-            available(
-                &json("v1.2.1", &format!("{RELEASES}/tag/v1.2.1"), false, false),
-                "1.2.0"
-            )
-            .unwrap(),
-            Some("1.2.1".into())
+            disk.visible(target, 0)
+                .unwrap()
+                .preferred(target)
+                .unwrap()
+                .format,
+            "setup"
         );
-        assert_eq!(
-            available(
-                &json("v1.1.0", &format!("{RELEASES}/tag/v1.1.0"), false, false),
-                "1.2.0"
-            )
-            .unwrap(),
-            None
-        );
-        assert!(available(
-            &json("v9.0.0", "https://example.com/evil", false, false),
-            "1.2.0"
+        disk.skipped = Some("1.2.1".into());
+        assert!(disk.visible(target, 0).is_none());
+        disk.cached = Some(offer("1.2.2", "Windows-x64-Setup.exe"));
+        assert_eq!(disk.visible(target, 0).unwrap().version, "1.2.2");
+        disk.reminder = Some(Reminder {
+            version: "1.2.2".into(),
+            after: 86400,
+        });
+        assert!(disk.visible(target, 86399).is_none());
+        assert!(disk.visible(target, 86400).is_some());
+    }
+
+    #[test]
+    fn website_schema_and_github_agree_on_distribution_and_validate_origin() {
+        let offer = offer("1.2.1", "Linux-x86_64.deb");
+        let raw = serde_json::json!({"schemaVersion":1,"stable":"1.2.1","release":{
+            "version":"1.2.1","url":format!("{RELEASES}/tag/v1.2.1"),"preview":false,
+            "notes":[{"type":"bullet","text":"Notas"}],"assets":offer.files
+        }});
+        let normalized = website(&serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(normalized.files[0].format, "deb");
+        assert_eq!(normalized.notes, "Notas");
+        let target = Target {
+            platform: "linux",
+            arch: "x86_64",
+            distribution: "unknown",
+        };
+        assert!(normalized.preferred(target).is_none());
+        assert_eq!(normalized.compatible(target).len(), 1);
+        assert!(classify(
+            "v1.2.1",
+            &normalized.files[0].file,
+            "https://example.invalid/download"
         )
-        .is_err());
-        assert!(available(
-            &json("v1.2.1", &format!("{RELEASES}/tag/v1.2.1"), false, true),
-            "1.2.0"
-        )
-        .is_err());
-        assert!(available(
-            &json(
-                "v1.2.1-beta",
-                &format!("{RELEASES}/tag/v1.2.1-beta"),
-                false,
-                false
-            ),
-            "1.2.0"
-        )
-        .is_err());
+        .is_none());
+        assert!(!offer.newer_than("1.2.1"));
+        assert!(version("1.02.0").is_none());
     }
 }

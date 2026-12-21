@@ -1,11 +1,11 @@
 <script setup>
 import {t,regionalLocale,plural,localizedTarget} from './i18n.js'
-import {computed,onMounted,ref,shallowRef,watch} from 'vue'
+import {computed,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 import {BatteryMedium,Download,Trash2} from 'lucide-vue-next'
-import {csv,labels,sources} from './model.js'
-const props=defineProps({native:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
-const device=ref(props.initialDevice),days=ref(props.initialDays),view=shallowRef({devices:[],points:[],sessions:0,hours:0})
+import {labels,sources} from './model.js'
+const props=defineProps({native:Boolean, visible:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
+const device=ref(props.initialDevice),days=ref(props.initialDays),view=shallowRef({devices:[],points:[],sessions:0,hours:0,total_points:0})
 const loading=ref(false),available=ref(false),busy=ref(false),status=ref('')
 const confirmation=ref(null),dialog=ref(null)
 const selectedName=computed(()=>view.value.devices.find(([id])=>id===device.value)?.[1])
@@ -14,7 +14,7 @@ const canSplit=computed(()=>available.value && !loading.value && !busy.value && 
 const canClear=computed(()=>available.value && !loading.value && !busy.value && (device.value?Boolean(selectedName.value):view.value.devices.length>0))
 let request=0
 async function load(){
-  if (!props.native) return
+  if (!props.native || !props.visible) return
   const id=++request
   loading.value=true
   try {
@@ -32,12 +32,15 @@ async function load(){
     if(id===request) loading.value=false
   }
 }
-onMounted(load)
+onUnmounted(()=>{request++})
 watch([device,days],()=>{
   status.value=''
   void load()
 })
-watch(()=>props.revision,load)
+watch([()=>props.visible,()=>props.revision],([visible])=>{
+  if(visible) void load()
+  else {request++;loading.value=false}
+},{immediate:true})
 const series=computed(()=>{
   const all=view.value.points
   if (!device.value || !all.length) return null
@@ -59,7 +62,7 @@ async function exportCsv(){
   busy.value=true
   status.value=''
   try {
-    if(await invoke('export_history_csv',{contents:'\ufeff'+csv(view.value.points)})) status.value=t('ui.csv_guardado')
+    if(await invoke('export_history_csv',{device:device.value||null,days:days.value})) status.value=t('ui.csv_guardado')
   }catch(error){props.onError(error)}
   finally{busy.value=false}
 }
@@ -111,6 +114,7 @@ async function clearHistory(){
         <polyline v-for="g in series.segments" :key="g.id" :points="g.path.map(p=>p.join(',')).join(' ')" :class="{charging:g.charging}"/>
       </svg>
       <div class="chart-dates"><span>{{series.from.toLocaleDateString(regionalLocale)}}</span><span>{{series.end.toLocaleDateString(regionalLocale)}}</span></div>
+      <small v-if="view.total_points>view.points.length">{{t('data.chart_recent',{count:view.points.length})}}</small>
       <small v-if="series.kind==='tier'">{{labels.join(' · ')}}</small>
     </div>
     <p v-else class="muted">{{loading?t('ui.cargando_lecturas'):view.points.length?t('ui.elige_un_dispositivo_para_ver_su_curva'):t('ui.aun_no_hay_lecturas_en_este_periodo')}}</p>

@@ -1,7 +1,7 @@
 <script setup>
-import {t,systemLanguage} from './i18n.js'
-import {computed,ref} from 'vue'
-import {invoke} from '@tauri-apps/api/core'
+import {t,systemLanguage,regionalLocale} from './i18n.js'
+import {computed} from 'vue'
+import DataSettings from './DataSettings.vue'
 import {version} from '../package.json'
 import {ChevronDown,Monitor,Move} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
@@ -11,7 +11,7 @@ import SwitchControl from './SwitchControl.vue'
 import {appName,clone,labels,levelText,samples,selected} from './model.js'
 
 const props=defineProps({settings:Object,profile:Object,snapshot:Object,selectableDevices:Array,
-  ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function})
+  ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function,flush:Function,reload:Function})
 const emit=defineEmits(['check-device','open-history','notice'])
 const linux=computed(()=>props.snapshot.diagnostic?.platform==='linux')
 const caps=computed(()=>props.snapshot.hud_capabilities ?? {floating:!linux.value,transparency:!linux.value,click_through:!linux.value,positioning:!linux.value,multi_monitor:!linux.value,global_shortcut:!linux.value,fullscreen_detection:!linux.value,drag:!linux.value,compact:linux.value})
@@ -19,21 +19,13 @@ const placementKey=defineModel('placementKey',{type:String,required:true})
 const shortcutDraft=defineModel('shortcutDraft',{type:String,required:true})
 const name=device=>props.prefs(device.id).alias || device.name
 const previewRows=computed(()=>props.snapshot.demo?samples(2):props.snapshot.rows)
+const lastCheck=computed(()=>props.snapshot.updates?.last_check?new Intl.DateTimeFormat(regionalLocale.value,{dateStyle:"medium",timeStyle:"short"}).format(props.snapshot.updates.last_check*1000):null)
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
 
 const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
 const position=computed(()=>props.profile.positions[placementKey.value] ?? props.profile.positions.group ?? defaultPlace)
 const corners=computed(()=>[['near','near',t('ui.superior_izquierda')],['far','near',t('ui.superior_derecha')],['near','far',t('ui.inferior_izquierda')],['far','far',t('ui.inferior_derecha')]])
 const sizeOptions=[80,100,125,150].map(n=>[n,n+' %'])
-const backupBusy=ref(false),backupDialog=ref(null),backupStatus=ref('')
-async function manageBackup(restore){
-  backupBusy.value=true
-  backupStatus.value=''
-  try { if(await invoke('history_backup',{restore})) backupStatus.value=t(restore?'history.restored':'history.backup_saved') }
-  catch(error){backupStatus.value=String(error)}
-  finally{backupBusy.value=false}
-}
-
 
 function moveWidget(id,on){
   props.profile.detached=selected(props.profile.detached,id,on)
@@ -210,13 +202,31 @@ function setNumber(object,key,event,min,max){
       </template>
       <h2 class="group-label">{{t('ui.ayuda')}}</h2>
       <section class="card settings-card">
-        <SettingRow v-if="native" :title="t('updates.auto')" :hint="t('updates.auto_hint')"><SwitchControl v-model="settings.check_updates" :label="t('updates.auto')"/></SettingRow>
+        <SettingRow v-if="native" :title="t('updates.auto')" :hint="t('updates.auto_hint')"><SwitchControl :model-value="settings.check_updates" :label="t('updates.auto')" @update:model-value="settings.update_prompt_seen=true;settings.check_updates=$event"/></SettingRow>
         <SettingRow v-if="native" :title="t('updates.check')">
           <button :disabled="snapshot.updates?.checking" @click="action('check_updates')">{{t(snapshot.updates?.checking?'ui.comprobando':'updates.check')}}</button>
         </SettingRow>
-        <div v-if="snapshot.updates?.available || snapshot.updates?.checked || snapshot.updates?.failed" class="settings-row">
-          <span role="status">{{snapshot.updates?.available?t('updates.available',{version:snapshot.updates.available}):snapshot.updates?.failed?t('updates.failed'):t('updates.current')}}</span>
-          <button v-if="snapshot.updates?.available" @click="action('open_releases')">{{t('updates.releases')}}</button>
+        <div v-if="native" class="settings-row update-summary">
+          <div>
+            <p v-if="lastCheck">{{t('updates.last_check',{date:lastCheck})}}</p>
+            <p v-if="snapshot.updates?.available" role="status">{{t('updates.available',{version:snapshot.updates.available})}}</p>
+            <p v-else-if="snapshot.updates?.failed" role="status">{{t('updates.failed')}}</p>
+            <p v-else-if="snapshot.updates?.incompatible">{{t('updates.incompatible')}}</p>
+            <p v-else-if="snapshot.updates?.remind_after">{{t('updates.reminder_set')}}</p>
+            <p v-else-if="snapshot.updates?.skipped">{{t('updates.skipped',{version:snapshot.updates.skipped})}}</p>
+            <p v-else-if="snapshot.updates?.checked">{{t('updates.current')}}</p>
+            <p v-if="snapshot.updates?.distribution && snapshot.updates.distribution!=='unknown'">{{t('updates.distribution',{format:t('updates.format.'+snapshot.updates.distribution)})}}</p>
+            <p v-if="snapshot.updates?.package">{{snapshot.updates.package}}</p>
+            <details v-if="snapshot.updates?.notes">
+              <summary>{{t('updates.whats_new')}}</summary>
+              <p class="update-notes">{{snapshot.updates.notes}}</p>
+            </details>
+            <div v-if="snapshot.updates?.available" class="actions">
+              <button @click="action('open_releases')">{{t(snapshot.updates.package?'updates.package':'updates.releases')}}</button>
+              <button @click="action('skip_update')">{{t('updates.skip')}}</button>
+              <button @click="action('remind_update')">{{t('updates.remind')}}</button>
+            </div>
+          </div>
         </div>
         <SettingRow :title="t('ui.buscar_problemas')" :hint="t('ui.repite_la_deteccion_y_comprueba_las_lecturas_de_tus_dispositivos')">
           <button :disabled="searching" @click="$emit('check-device')">{{searching?t('ui.comprobando'):t('ui.comprobar')}}</button>
@@ -224,30 +234,11 @@ function setNumber(object,key,event,min,max){
         <div v-if="diagnostic" class="settings-row recent-notices">
           <div><strong>{{selectableDevices.length}} {{t('ui.dispositivos_disponibles_para_el_indicador')}}</strong><small>{{snapshot.diagnostic?.sqlite?t('ui.historial_local_disponible'):t('ui.historial_local_no_disponible')}}</small><small class="path">{{snapshot.diagnostic?.data_path}}</small></div>
         </div>
-        <details class="settings-details">
-          <summary>{{t('ui.historial')}} <ChevronDown :size="14"/></summary>
-          <div class="settings-detail-body">
-            <label class="check-line"><input type="checkbox" v-model="settings.history"/> {{t('ui.guardar_lecturas_de_bateria')}}</label>
-            <label class="check-line"><input type="checkbox" :checked="settings.retention===0" @change="settings.retention=$event.target.checked?0:90"/> {{t('history.keep_forever')}}</label>
-            <label v-if="settings.retention!==0" class="field">{{t('ui.retencion_dias')}}<input type="number" min="7" max="365" :value="settings.retention" @change="setNumber(settings,'retention',$event,7,365)"/></label>
-            <button @click="$emit('open-history')">{{t('ui.abrir_historial')}}</button>
-            <p v-if="native" class="muted">{{t('history.backup_hint')}}</p>
-            <div v-if="native" class="actions">
-              <button :disabled="backupBusy || !snapshot.diagnostic?.sqlite" @click="manageBackup(false)">{{t('history.backup')}}</button>
-              <button :disabled="backupBusy || !snapshot.diagnostic?.sqlite" @click="backupDialog.showModal()">{{t('history.restore')}}</button>
-            </div>
-            <p v-if="backupStatus" role="status">{{backupStatus}}</p>
-          </div>
-        </details>
+        <DataSettings :settings="settings" :native="native" :flush="flush" :reload="reload" @open-history="$emit('open-history')"/>
       </section>
 
     </div>
   </div>
-  <dialog ref="backupDialog" class="history-confirmation" aria-labelledby="backup-title">
-    <h2 id="backup-title">{{t('history.restore')}}</h2>
-    <p>{{t('history.restore_hint')}}</p>
-    <div class="actions"><button autofocus @click="backupDialog.close()">{{t('ui.cancelar')}}</button><button class="confirm-delete" @click="backupDialog.close();manageBackup(true)">{{t('history.restore_confirm')}}</button></div>
-  </dialog>
   <footer class="settings-footer">
     <div>
       <h2>{{t('ui.acerca_de')}}</h2>

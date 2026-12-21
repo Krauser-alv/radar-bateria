@@ -17,7 +17,7 @@ export const defaultProfile = {
 }
 export function defaults() {
   return {
-    version:4, check_updates:false, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
+    version:4, check_updates:false, update_prompt_seen:false, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
     startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false,
     notify_charging:false, notify_charged:false, notify_stale:false, stale_days:7,
     devices:{}, tracked:[], show_internal_batteries:null, manual_devices:{}, calibrated_devices:{}, startup:false, tray_close:true, poll_secs:30, poll_devices_secs:30, bluetooth:true, history:true, retention:0, migrated:false,
