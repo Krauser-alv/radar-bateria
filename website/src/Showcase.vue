@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { Activity, Expand, History, LayoutGrid, Monitor, Settings2, X } from 'lucide-vue-next'
-import { base, copy, type Language } from './content'
+import { base, screenshotDirectory, copy, type Language } from './content'
 import { platformNames, type Theme } from './model'
 import RadarPicture from './RadarPicture.vue'
 
@@ -70,11 +70,11 @@ async function switchTab(event: KeyboardEvent, index: number) {
       </div>
       <div id="product-view" role="tabpanel" :aria-labelledby="'preview-' + view">
         <div :key="image" class="showcase-image" :class="{ 'showcase-overlay': view === 'overlay' }">
-          <img v-if="view === 'overlay'" :src="base + 'images-1.2.0/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" loading="lazy">
-          <RadarPicture v-else :image="image" :alt="alt" :theme="theme" />
+          <img v-if="view === 'overlay'" :src="base + screenshotDirectory(language) + 'windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" loading="lazy">
+          <RadarPicture :language="language" v-else :image="image" :alt="alt" :theme="theme" />
         </div>
         <div class="showcase-caption">
-          <div><p>{{ t.showcaseViews[view][1] }}</p><small v-if="language === 'en'">{{ t.screenshotLanguage }}</small></div>
+          <div><p>{{ t.showcaseViews[view][1] }}</p></div>
           <button ref="enlarge" class="button button-quiet" type="button" @click="openPreview">
             <Expand :size="17" aria-hidden="true" />{{ t.enlarge }}
           </button>
@@ -86,8 +86,8 @@ async function switchTab(event: KeyboardEvent, index: number) {
         <button class="icon-button dialog-close" type="button" autofocus :aria-label="t.close" @click="dialog?.close()">
           <X :size="22" aria-hidden="true" />
         </button>
-        <img v-if="view === 'overlay'" :src="base + 'images-1.2.0/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160">
-        <RadarPicture v-else :image="image" :alt="alt" :theme="theme" />
+        <img v-if="view === 'overlay'" :src="base + screenshotDirectory(language) + 'windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160">
+        <RadarPicture :language="language" v-else :image="image" :alt="alt" :theme="theme" />
       </template>
     </dialog>
   </section>

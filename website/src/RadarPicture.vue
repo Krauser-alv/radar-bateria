@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { base } from './content'
+import { base, screenshotDirectory, type Language } from './content'
 import type { Theme } from './model'
 
 const props=defineProps<{
+  language: Language
   image: string
   alt: string
   theme: Theme
@@ -14,7 +15,7 @@ const height=computed(()=>props.priority?600:675)
 const sizes=computed(()=>props.priority
   ? '(max-width: 620px) calc(100vw - 32px), (max-width: 880px) 650px, 680px'
   : '(max-width: 620px) calc(100vw - 32px), (max-width: 1264px) calc(100vw - 64px), 1200px')
-const url=(mode:string)=>base+'images-1.2.0/'+props.image+'-'+mode
+const url=(mode:string)=>base+screenshotDirectory(props.language)+props.image+'-'+mode
 const sources=(mode:string)=>url(mode)+'-small.webp 480w, '+url(mode)+'.webp '+width.value+'w'
 const current=computed(()=>props.theme==='dark'?'dark':'light')
 </script>

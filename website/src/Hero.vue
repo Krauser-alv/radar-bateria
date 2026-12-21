@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ArrowDownToLine, ArrowUpRight, BatteryMedium, Github } from 'lucide-vue-next'
-import { base, copy, repository, type Language } from './content'
+import { base, screenshotDirectory, copy, repository, type Language } from './content'
 import { stable, type Asset, type Theme } from './model'
 import type { DownloadPlatform } from './download-selection'
 import RadarPicture from './RadarPicture.vue'
@@ -39,7 +39,7 @@ onUnmounted(()=>observer?.disconnect())
             </a>
             <a class="button button-quiet" :href="repository"><Github :size="18" aria-hidden="true" />{{ t.source }}</a>
           </div>
-          <p class="hero-meta">{{ t.heroMeta }}<small v-if="language==='en'">{{ t.screenshotLanguage }}</small></p>
+          <p class="hero-meta">{{ t.heroMeta }}</p>
         </div>
         <div ref="radar" class="hero-product" :class="{ 'radar-active': radarActive }">
           <svg class="radar-art" viewBox="0 0 620 620" fill="none" aria-hidden="true">
@@ -53,10 +53,10 @@ onUnmounted(()=>observer?.disconnect())
           </svg>
           <div class="product-beacon" aria-hidden="true"><BatteryMedium :size="19" /></div>
           <a class="hero-window" href="#explorar" :aria-label="t.preview">
-            <RadarPicture image="hero" :alt="t.heroAlt" :theme="theme" priority />
+            <RadarPicture :language="language" image="hero" :alt="t.heroAlt" :theme="theme" priority />
           </a>
           <a class="hero-overlay" href="#explorar" :aria-label="t.hudCaption">
-            <img :src="base + 'images-1.2.0/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" decoding="async">
+            <img :src="base + screenshotDirectory(language) + 'windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" decoding="async">
             <span><span class="live-dot" aria-hidden="true"></span>{{ t.hudCaption }}</span>
           </a>
         </div>

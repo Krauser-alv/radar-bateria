@@ -98,7 +98,6 @@ p { color: var(--muted); }
 .hero-description { max-width: 42ch; margin-top: 23px; font-size: clamp(1.04rem, 1.57vw, 1.22rem); line-height: 1.62; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 27px; }
 .hero-meta { margin-top: 17px; font-size: .86rem; }
-.hero-meta small { display: block; margin-top: 2px; }
 .hero-product { position: relative; width: 100%; max-width: 680px; justify-self: end; }
 .hero-product::before {
   position: absolute; z-index: -2; inset: -24% -12% -34% -16%; content: "";
@@ -136,7 +135,6 @@ p { color: var(--muted); }
 .showcase-overlay { min-height: clamp(260px, 45vw, 500px); background: radial-gradient(ellipse at center, var(--glow), var(--subtle) 75%); }
 .showcase-overlay > img { width: min(72%, 370px); }
 .showcase-caption { display: flex; justify-content: space-between; align-items: center; gap: 10px 20px; padding: 12px 15px; }
-.showcase-caption small { color: var(--muted); }
 .showcase-caption button { flex: none; }
 .image-dialog { position: fixed; width: min(96vw, 1250px); max-height: 91vh; padding: 12px; border: 1px solid var(--frame); border-radius: 13px; background: var(--surface); color: var(--text); }
 .image-dialog::backdrop { background: var(--backdrop); }

@@ -32,9 +32,15 @@ for (const language of ['es', 'en']) {
   for(const [,srcset] of html.matchAll(/\bsrcset="([^"]+)"/g)){
     for(const candidate of srcset.split(',')) paths.push(candidate.trim().split(/\s+/)[0])
   }
+  const social = html.match(/<meta property="og:image" content="([^"]+)"/)?.[1]
+  assert.ok(social?.endsWith('/social-radar-' + language + '.png'))
+  paths.push(new URL(social).pathname)
   for (const path of paths) {
     if (!path.startsWith(base)) continue
     const relative = path.slice(base.length)
+    if (relative.startsWith('images-')) {
+      assert.equal(relative.split('/')[1] === 'en', language === 'en', 'Wrong screenshot language: ' + path)
+    }
     await access(join(dist, relative.endsWith('/') ? relative + 'index.html' : relative))
   }
   console.log(`${language} · prerendered content, SEO, anchors, labels and asset references validated`)

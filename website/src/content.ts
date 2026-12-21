@@ -4,6 +4,8 @@ export const repository = 'https://github.com/Krauser-alv/radar-bateria'
 export const docs = repository + '/tree/main/docs'
 export const feeds = repository + '/releases'
 export const base = import.meta.env.BASE_URL
+export const screenshotDirectory = (language: Language) =>
+  'images-1.2.0/' + (language === 'en' ? 'en/' : '')
 export const site = 'https://krauser-alv.github.io/radar-bateria/'
 export const locale = { es: 'es-MX', en: 'en-US' }
 
@@ -42,7 +44,6 @@ const es = {
   enlarge: 'Ampliar captura',
   close: 'Cerrar',
   demo: 'Captura de Radar con datos de demostración',
-  screenshotLanguage: 'La interfaz de las capturas está en español.',
   showcaseViews: {
     devices: ['Dispositivos', 'Consulta la carga de los dispositivos compatibles, agrupa los desconectados y ajusta qué aparece en el panel.'],
     health: ['Salud', 'Consulta la capacidad de diseño, el desgaste estimado y los ciclos si el hardware los informa.'],
@@ -175,7 +176,6 @@ const en: Copy = {
   enlarge: 'Enlarge screenshot',
   close: 'Close',
   demo: 'Radar screenshot with demo data',
-  screenshotLanguage: 'The interface shown in the screenshots is in Spanish.',
   showcaseViews: {
     devices: ['Devices', 'Check the charge of supported devices, group disconnected ones and choose what appears on the dashboard.'],
     health: ['Health', 'See design capacity, estimated wear and cycle counts when your hardware reports them.'],

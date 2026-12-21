@@ -20,9 +20,9 @@ const locations = [
 ]
 
 for (const { path, language } of locations) {
-  const { html, title, description, version } = await render(language)
+  const { html, title, description, version, images } = await render(language)
   const canonical = new URL(`${language}/`, site).href
-  const ogImage = new URL(`images-1.2.0/social-radar-${language}.png`, site).href
+  const ogImage = new URL(`${images}social-radar-${language}.png`, site).href
   const structured = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
