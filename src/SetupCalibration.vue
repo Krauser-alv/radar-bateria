@@ -3,8 +3,8 @@ import {t} from './i18n.js'
 import {onBeforeUnmount,ref} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 
-const props=defineProps({device:Object,native:Boolean})
-const emit=defineEmits(['save'])
+const props=defineProps({device:Object,native:Boolean,history:Boolean})
+const emit=defineEmits(['save','history'])
 const running=ref(false), cancelled=ref(false), message=ref(''), reports=ref([]), seconds=ref(30)
 const chosen=ref(null), direct=ref(true), known=ref(100), manual=ref('')
 let countdown
@@ -36,7 +36,7 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
 </script>
 
 <template>
-  <section class="card setup-card">
+  <section v-if="device.calibration" class="card setup-card">
     <h2>{{t('ui.1_escanear_el_dispositivo')}}</h2>
     <p>{{t('ui.durante_los_30_segundos_de_escaneo_apaga_y_enciende_el_dispositivo_para_que_vuelva_a_e')}}</p>
     <div class="actions">
@@ -62,6 +62,13 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
     <label v-if="!direct" class="field">{{t('ui.porcentaje_que_muestra_la_app_del_dispositivo')}}<input v-model.number="known" type="number" min="1" max="100" required/></label>
     <button type="submit" class="primary" :disabled="!direct && !chosen.report.bytes[chosen.offset]">{{t('ui.guardar_y_anadir')}}</button>
   </form>
+  <section v-else-if="!device.calibration" class="card setup-card">
+    <p>{{t('discover.manual_hint')}}</p>
+    <div class="actions">
+      <button v-if="!device.tracked" type="button" @click="emit('save',null)">{{t('discover.track')}}</button>
+      <button v-if="history" type="button" @click="emit('history')">{{t('ui.abrir_historial')}}</button>
+    </div>
+  </section>
   <details class="card setup-card" v-if="!running">
     <summary>{{t('ui.anadir_una_lectura_manual')}}</summary>
     <form @submit.prevent="emit('save',Number(manual))">

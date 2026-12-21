@@ -56,6 +56,11 @@ fn model() -> Model {
         search_requested: 0,
         search_completed: 0,
         discovery_requested: false,
+        discovery_in_flight: false,
+        search_input_completed: 0,
+        discovery_extra: Vec::new(),
+        discovery_review: false,
+        discovery_empty: false,
         inventory: Vec::new(),
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
@@ -371,4 +376,21 @@ fn internal_power_history_survives_sleep_removal_and_upower_failure() {
         m.history.as_ref().unwrap().latest_devices().unwrap()[0].2,
         t + 4
     );
+}
+
+#[test]
+fn discovery_waits_for_both_sources_and_coalesces_duplicate_searches() {
+    let mut model = model();
+    assert!(model.queue_search(false));
+    assert!(!model.queue_search(false));
+    assert!(model.queue_search(true));
+    assert!(!model.queue_search(true));
+    model.discovery_in_flight = std::mem::take(&mut model.discovery_requested);
+    model.search_completed = model.search_requested;
+    assert!(model.is_searching());
+    assert!(!model.queue_search(true));
+    model.discovery_in_flight = false;
+    model.search_input_completed = model.search_requested;
+    assert!(!model.is_searching());
+    assert!(model.queue_search(true));
 }

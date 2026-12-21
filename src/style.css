@@ -479,3 +479,16 @@ nav button { min-height: 39px; }
 .update-consent > p { margin-block: 0 6px; }
 .update-summary > div { min-width: 0; }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.discovery-search.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.discover .group-label { margin: 17px 0 8px; }
+.discover .discover-row button { flex-shrink: 0; }
+.discover .empty { min-height: 254px; }
+.discover .empty > button { margin-top: 6px; }
+.connect-help { margin-top: 8px; text-align: start; max-width: 42ch; }
+.connect-help summary { cursor: pointer; color: var(--muted); text-align: center; }
+.connect-help ul { padding-inline-start: 20px; margin-block: 9px; }
+.connect-help li + li { margin-top: 5px; }
+.discovery-registered { margin-top: 14px; }
+.discovery-registered .discover-row { margin-top: 7px; }
+.discovery-review { margin: 0 0 10px; max-width: 24rem; }

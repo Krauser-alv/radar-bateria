@@ -22,7 +22,7 @@ use windows::{
 use windows_future::{AsyncStatus, IAsyncOperation};
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Battery {
     kind: u8,
     level: u8,
@@ -56,9 +56,11 @@ pub fn xinput(at: u64) -> Vec<Device> {
                 category: "controller".into(),
                 source: "xinput".into(),
                 connection: if level == Level::Wired {
-                    "usb"
-                } else {
+                    "wired"
+                } else if matches!(b.kind, 2 | 3) {
                     "wireless"
+                } else {
+                    "unknown"
                 }
                 .into(),
                 level,
@@ -97,6 +99,8 @@ const SYSTEM_CLASS: &str = "{4d36e97d-e325-11ce-bfc1-08002be10318}";
 extern "system" {
     fn CM_Get_Device_ID_List_SizeW(size: *mut u32, filter: *const u16, flags: u32) -> u32;
     fn CM_Get_Device_ID_ListW(filter: *const u16, out: *mut u16, length: u32, flags: u32) -> u32;
+    fn CM_Get_Parent(parent: *mut u32, node: u32, flags: u32) -> u32;
+    fn CM_Get_Device_IDW(node: u32, id: *mut u16, length: u32, flags: u32) -> u32;
     fn CM_Locate_DevNodeW(out: *mut u32, id: *const u16, flags: u32) -> u32;
     fn CM_Get_DevNode_PropertyW(
         node: u32,
@@ -159,7 +163,7 @@ fn property(node: u32, key: &Property) -> Option<Vec<u8>> {
         })
 }
 
-pub fn hid_container(path: &str) -> Option<String> {
+fn hid_node(path: &str) -> Option<u32> {
     let mut fields = path.split('#');
     fields.next()?;
     let id = crate::native::wide(&format!("HID\\{}\\{}", fields.next()?, fields.next()?));
@@ -167,12 +171,66 @@ pub fn hid_container(path: &str) -> Option<String> {
     if unsafe { CM_Locate_DevNodeW(&mut node, id.as_ptr(), 0) } != 0 {
         return None;
     }
+    Some(node)
+}
+
+pub fn hid_container(path: &str) -> Option<String> {
+    container(hid_node(path)?)
+}
+
+pub fn hid_transport(path: &str) -> &'static str {
+    let Some(mut node) = hid_node(path) else {
+        return "unknown";
+    };
+    for _ in 0..8 {
+        let mut id = [0u16; 256];
+        if unsafe { CM_Get_Device_IDW(node, id.as_mut_ptr(), id.len() as u32, 0) } != 0 {
+            break;
+        }
+        let length = id.iter().position(|&ch| ch == 0).unwrap_or(id.len());
+        let id = String::from_utf16_lossy(&id[..length]).to_ascii_uppercase();
+        if id.starts_with("BTHLE") || id.starts_with("BTHENUM") {
+            return "bluetooth";
+        }
+        if id.starts_with("USB\\VID_") {
+            return "usb";
+        }
+        let mut parent = 0;
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != 0 {
+            break;
+        }
+        node = parent;
+    }
+    "unknown"
+}
+
+fn container(node: u32) -> Option<String> {
     let key = property(node, &CONTAINER)?;
     if key.len() != 16 || key.iter().all(|byte| *byte == 0) {
         return None;
     }
     Some(key.iter().map(|byte| format!("{byte:02x}")).collect())
 }
+pub fn bluetooth_containers() -> BTreeMap<String, Option<String>> {
+    let mut linked = BTreeMap::new();
+    for (identity, node) in nodes(ADDRESS_CLASS) {
+        let Some(address) = device_mac(&identity) else {
+            continue;
+        };
+        let Some(key) = container(node) else { continue };
+        let id = format!("bt:{address:012x}");
+        linked
+            .entry(key)
+            .and_modify(|existing: &mut Option<String>| {
+                if existing.as_deref() != Some(&id) {
+                    *existing = None;
+                }
+            })
+            .or_insert(Some(id));
+    }
+    linked
+}
+
 fn mac(text: &str) -> Option<u64> {
     let word = text.get(..12)?;
     word.bytes()
@@ -200,7 +258,7 @@ fn node_name(node: u32) -> Option<String> {
         .collect();
     String::from_utf16(&wide).ok()
 }
-fn bluetooth_os(at: u64) -> BTreeMap<u64, Device> {
+fn bluetooth_os(at: u64, discovery: bool) -> BTreeMap<u64, Device> {
     let entries = nodes(ADDRESS_CLASS);
     let parents: BTreeMap<_, _> = entries
         .iter()
@@ -216,14 +274,21 @@ fn bluetooth_os(at: u64) -> BTreeMap<u64, Device> {
             continue;
         };
         let parent = parents.get(&addr).copied().unwrap_or(node);
-        if found.contains_key(&addr) || !property(parent, &CONNECTED).is_some_and(|b| b[0] != 0) {
+        if found
+            .get(&addr)
+            .is_some_and(|device: &Device| device.level.valid())
+            || !property(parent, &CONNECTED).is_some_and(|b| b[0] != 0)
+        {
             continue;
         }
-        let Some(level) = property(node, &LEVEL).map(|b| b[0]).filter(|n| *n <= 100) else {
-            continue;
-        };
-        let name = node_name(parent).unwrap_or_else(|| "Dispositivo Bluetooth".into());
+        let level = property(node, &LEVEL).map(|b| b[0]).filter(|n| *n <= 100);
+        let name = node_name(parent).unwrap_or_else(|| {
+            crate::i18n::text("Dispositivo Bluetooth", "Bluetooth device").into()
+        });
         let kind = category(&name);
+        if level.is_none() && (!discovery || kind == "other") {
+            continue;
+        }
         found.insert(
             addr,
             Device {
@@ -232,7 +297,7 @@ fn bluetooth_os(at: u64) -> BTreeMap<u64, Device> {
                 category: kind.into(),
                 source: "bluetooth_windows".into(),
                 connection: "bluetooth".into(),
-                level: Level::Percent(level),
+                level: level.map_or(Level::Unknown, Level::Percent),
                 charging: false,
                 at,
             },
@@ -303,7 +368,7 @@ fn device_name(name: String, fallback: &str) -> String {
     }
 }
 
-fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64) -> Option<()> {
+fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64, discovery: bool) -> Option<()> {
     let selector = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(
         BluetoothConnectionStatus::Connected,
     )
@@ -325,18 +390,17 @@ fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64) -> Option<()> {
         let Ok(addr) = dev.BluetoothAddress() else {
             continue;
         };
-        if found.contains_key(&addr)
+        if found.get(&addr).is_some_and(|device| device.level.valid())
             || dev.ConnectionStatus().ok() != Some(BluetoothConnectionStatus::Connected)
         {
             continue;
         }
-        let Some(level) = ble_level(&dev) else {
-            continue;
-        };
+        let level = ble_level(&dev);
+        let fallback = crate::i18n::text("Dispositivo Bluetooth LE", "Bluetooth LE device");
         let name = info
             .Name()
-            .map(|s| device_name(s.to_string(), "Dispositivo BLE"))
-            .unwrap_or_else(|_| "Dispositivo BLE".into());
+            .map(|s| device_name(s.to_string(), fallback))
+            .unwrap_or_else(|_| fallback.into());
         let kind = match dev.Appearance().and_then(|v| v.Category()).unwrap_or(0) {
             15 => match dev.Appearance().and_then(|v| v.SubCategory()).unwrap_or(0) {
                 1 => "keyboard",
@@ -346,6 +410,9 @@ fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64) -> Option<()> {
             },
             _ => category(&name),
         };
+        if level.is_none() && (!discovery || kind == "other") {
+            continue;
+        }
         found.insert(
             addr,
             Device {
@@ -354,7 +421,7 @@ fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64) -> Option<()> {
                 category: kind.into(),
                 source: "ble".into(),
                 connection: "bluetooth".into(),
-                level: Level::Percent(level),
+                level: level.map_or(Level::Unknown, Level::Percent),
                 charging: false,
                 at,
             },
@@ -363,16 +430,14 @@ fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64) -> Option<()> {
     Some(())
 }
 
-fn gaming_hid(at: u64) -> Vec<Device> {
+fn gaming_hid(at: u64, discovery: bool) -> Vec<Device> {
     let Ok(devices) = RawGameController::RawGameControllers() else {
         return Vec::new();
     };
     devices
         .into_iter()
         .filter_map(|d| {
-            if !d.IsWireless().ok()? {
-                return None;
-            }
+            let wireless = d.IsWireless().unwrap_or(false);
             let vendor = d.HardwareVendorId().unwrap_or_default();
             let product = d.HardwareProductId().unwrap_or_default();
             if crate::headsets::is_g733(vendor, product) {
@@ -388,67 +453,86 @@ fn gaming_hid(at: u64) -> Vec<Device> {
             if stable.is_empty() {
                 return None;
             }
-            let name = device_name(d.DisplayName().ok()?.to_string(), "Mando inalámbrico");
+            let name = device_name(
+                d.DisplayName().ok()?.to_string(),
+                crate::i18n::text("Mando", "Controller"),
+            );
             let name = if generic_game_controller(&name) {
                 match (vendor, product) {
                     (
                         0x045e,
                         0x02e0 | 0x02fd | 0x0b05 | 0x0b12 | 0x0b13 | 0x0b20 | 0x0b21 | 0x0b22,
                     ) => "Xbox Wireless Controller".into(),
-                    _ => return None,
+                    _ => name,
                 }
             } else {
                 name
             };
-            let report = d.TryGetBatteryReport().ok()?;
-            let status = report.Status().ok()?;
-            if status == BatteryStatus::NotPresent {
+            let battery = (|| {
+                let report = d.TryGetBatteryReport().ok()?;
+                let status = report.Status().ok()?;
+                if status == BatteryStatus::NotPresent {
+                    return None;
+                }
+                let full = report
+                    .FullChargeCapacityInMilliwattHours()
+                    .ok()?
+                    .Value()
+                    .ok()?;
+                let remaining = report
+                    .RemainingCapacityInMilliwattHours()
+                    .ok()?
+                    .Value()
+                    .ok()?;
+                if full <= 0 || !(0..=full).contains(&remaining) {
+                    return None;
+                }
+                let level =
+                    ((i64::from(remaining) * 100 + i64::from(full) / 2) / i64::from(full)) as u8;
+                Some((Level::Percent(level), status == BatteryStatus::Charging))
+            })();
+            if battery.is_none() && !(discovery && wireless) {
                 return None;
             }
-            let full = report
-                .FullChargeCapacityInMilliwattHours()
-                .ok()?
-                .Value()
-                .ok()?;
-            let remaining = report
-                .RemainingCapacityInMilliwattHours()
-                .ok()?
-                .Value()
-                .ok()?;
-            if full <= 0 || !(0..=full).contains(&remaining) {
-                return None;
-            }
-            let level =
-                ((i64::from(remaining) * 100 + i64::from(full) / 2) / i64::from(full)) as u8;
+            let (level, charging) = battery.unwrap_or((Level::Unknown, false));
             Some(Device {
                 id: format!("hid:{stable}"),
                 name,
                 category: "controller".into(),
                 source: "windows_hid".into(),
-                connection: "wireless".into(),
-                level: Level::Percent(level),
-                charging: status == BatteryStatus::Charging,
+                connection: if wireless { "wireless" } else { "system" }.into(),
+                level,
+                charging,
                 at,
             })
         })
         .collect()
 }
 
-pub fn other(at: u64, bluetooth: bool) -> Vec<Device> {
-    let mut found = gaming_hid(at);
-    found.extend(crate::headsets::scan(at));
+pub fn other(
+    at: u64,
+    bluetooth: bool,
+    discovery: bool,
+) -> (Vec<Device>, Vec<crate::device_catalog::Candidate>) {
+    let mut found = gaming_hid(at, discovery);
     if bluetooth {
-        let mut bt = bluetooth_os(at);
-        bluetooth_ble(&mut bt, at);
-        let bt_names: Vec<_> = bt
-            .values()
-            .filter(|d| d.category == "controller")
-            .map(|d| d.name.to_lowercase())
-            .collect();
-        found.retain(|d| !bt_names.contains(&d.name.to_lowercase()));
+        let mut bt = bluetooth_os(at, discovery);
+        bluetooth_ble(&mut bt, at, discovery);
         found.extend(bt.into_values());
     }
-    found
+    let (mut readings, unreadable): (Vec<_>, Vec<_>) =
+        found.into_iter().partition(|d| d.level.valid());
+    // The receiver is itself evidence even when the supported headset cannot reply.
+    readings.extend(crate::headsets::scan(at));
+    let candidates = unreadable
+        .into_iter()
+        .map(|device| crate::device_catalog::Candidate {
+            device,
+            calibration: false,
+            related_id: None,
+        })
+        .collect();
+    (readings, candidates)
 }
 
 fn generic_game_controller(name: &str) -> bool {
@@ -462,38 +546,9 @@ fn generic_game_controller(name: &str) -> bool {
 }
 
 pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
-    let named = other
-        .iter()
-        .filter(|d| d.category == "controller" && d.name.to_ascii_lowercase().contains("xbox"));
-    let one_pad = pads.len() == 1;
-    let mut xbox = named;
-    if let (Some(pad), Some(reading), None) = (pads.first_mut(), xbox.next(), xbox.next()) {
-        if one_pad && pad.level != Level::Wired {
-            pad.name = reading.name.clone();
-            if reading.level.valid() && reading.at.abs_diff(pad.at) <= 65 {
-                if reading.id.starts_with("bt:") {
-                    pad.id = reading.id.clone();
-                }
-                pad.level = reading.level.clone();
-                pad.source = reading.source.clone();
-                pad.charging = reading.charging;
-                pad.connection = reading.connection.clone();
-                pad.at = reading.at;
-            }
-        }
-    }
-    let has_xinput = !pads.is_empty();
-    pads.extend(
-        other
-            .iter()
-            .filter(|d| {
-                !generic_game_controller(&d.name)
-                    && !(has_xinput
-                        && d.category == "controller"
-                        && d.name.to_lowercase().contains("xbox"))
-            })
-            .cloned(),
-    );
+    // XInput exposes only a slot, not a PnP container or Bluetooth address.
+    // Equal names or the presence of one Xbox cannot establish a physical match.
+    pads.extend(other.iter().cloned());
     pads
 }
 
@@ -502,10 +557,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_xbox_uses_the_named_reading_without_duplicating_its_xinput_slot() {
-        let xinput = Device {
+    fn matching_controller_names_do_not_establish_identity() {
+        let first = Device {
             id: "xinput:1".into(),
-            name: "Xbox · Ranura 2".into(),
+            name: "Xbox Wireless Controller".into(),
             category: "controller".into(),
             source: "xinput".into(),
             connection: "wireless".into(),
@@ -513,44 +568,23 @@ mod tests {
             charging: false,
             at: 100,
         };
-        let xbox = Device {
+        let second = Device {
             id: "bt:abc".into(),
-            name: "Xbox Wireless Controller".into(),
-            source: "bluetooth_windows".into(),
-            connection: "bluetooth".into(),
             level: Level::Percent(76),
-            ..xinput.clone()
+            ..first.clone()
         };
-        let headset = Device {
-            id: "g733:abc".into(),
-            name: "G733 Gaming Headset".into(),
-            category: "headset".into(),
-            source: "logitech_g733".into(),
-            connection: "usb_receiver".into(),
-            level: Level::Percent(85),
-            ..xinput.clone()
+        let third = Device {
+            id: "bt:def".into(),
+            level: Level::Percent(42),
+            ..first.clone()
         };
-        let ghost = Device {
-            id: "hid:ghost".into(),
-            name: "Dispositivo de juego  compatible con HID".into(),
-            source: "windows_hid".into(),
-            category: "other".into(),
-            level: Level::Percent(10),
-            ..xinput.clone()
-        };
-        let alias = Device {
-            id: "bt:ghost".into(),
-            name: " HID-compliant game controller (2) ".into(),
-            source: "bluetooth_windows".into(),
-            ..ghost.clone()
-        };
-        assert!(merge(Vec::new(), &[ghost.clone(), alias.clone()]).is_empty());
-        let merged = merge(vec![xinput], &[ghost, xbox, headset, alias]);
-        assert_eq!(merged.len(), 2);
-        assert_eq!(merged[0].id, "bt:abc");
-        assert_eq!(merged[0].name, "Xbox Wireless Controller");
-        assert_eq!(merged[0].level, Level::Percent(76));
-        assert_eq!(merged[1].level, Level::Percent(85));
+        let merged = merge(vec![first], &[second, third]);
+        assert_eq!(
+            merged.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+            ["xinput:1", "bt:abc", "bt:def"]
+        );
+        assert_eq!(merged[1].level, Level::Percent(76));
+        assert_eq!(merged[2].level, Level::Percent(42));
     }
     #[test]
     fn xbox_distinguishes_zero_usb_unknown_and_disconnected() {

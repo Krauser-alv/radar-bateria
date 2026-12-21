@@ -1,0 +1,49 @@
+function hasBattery(level) {
+  return (Number.isInteger(level?.percent) && level.percent>=0 && level.percent<=100) ||
+    (Number.isInteger(level?.tier) && level.tier>=0 && level.tier<=3)
+}
+
+export function discoveryGroups(snapshot, settings) {
+  const known = new Map((snapshot.known_devices ?? []).filter(device=>device.category!=='internal').map(device=>[device.id,device]))
+  const tracked = id=>settings.tracked===null || settings.tracked.includes(id)
+  const detected = new Map()
+  for(const candidate of snapshot.discovery ?? []) detected.set(candidate.id,candidate)
+  for(const reading of snapshot.devices ?? []) {
+    if(reading.category==='internal') continue
+    const indexed=detected.get(reading.id)
+    detected.set(reading.id,{...indexed,...reading})
+  }
+  // Only relations reported by the OS can identify two rows as one device.
+  // Keep registered IDs so preferences and history stay with their original record.
+  for(const [id,device] of detected) {
+    const primary=device.related_id
+    if(!primary || primary===id || !detected.has(primary)) continue
+    const aliasSaved=tracked(id) || Boolean(settings.devices[id])
+    const primarySaved=tracked(primary) || Boolean(settings.devices[primary])
+    const preferCalibration=device.calibration && !hasBattery(detected.get(primary).level)
+    if(!aliasSaved && (primarySaved || !preferCalibration)) detected.delete(id)
+    else if(!primarySaved) detected.delete(primary)
+  }
+  const compatible=[],other=[],registered=[]
+  for(const device of detected.values()) {
+    const hidden=Boolean(settings.devices[device.id]?.hidden)
+    const battery=hasBattery(device.level)
+    let status='no_reading'
+    if(battery) status='battery'
+    else if(device.level==='wired') status='wired'
+    else if(device.connection==='usb_receiver') status='receiver'
+    else if(device.calibration) status='calibration'
+    else if(device.source==='hid' || device.source==='linux_hid') status='manual_only'
+    const row={...device,status,hidden,known:known.has(device.id),tracked:tracked(device.id)}
+    if(row.tracked && !hidden) registered.push(row)
+    else if(battery || device.level==='wired') compatible.push(row)
+    else other.push(row)
+  }
+  for(const device of known.values()) {
+    if(detected.has(device.id) || !tracked(device.id)) continue
+    const hidden=Boolean(settings.devices[device.id]?.hidden)
+    const row={...device,status:'disconnected',level:'unknown',hidden,known:true,tracked:true}
+    registered.push(row)
+  }
+  return {compatible,other,registered}
+}

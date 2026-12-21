@@ -1,0 +1,59 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {discoveryGroups} from '../src/discovery.js'
+
+const row=(id,source,connection,level='unknown',details={})=>({
+  id, name:'Periférico del mismo modelo',category:'controller',source,connection,level,...details
+})
+const settings=(tracked=[],devices={})=>({tracked,devices})
+
+test('discovery keeps equally named devices, prefers an OS-linked reading and honors existing IDs',()=>{
+  const first=row('bt:1','ble','bluetooth',{percent:0})
+  const second=row('bt:2','ble','bluetooth',{percent:64})
+  const linked=row('hid:1','hid','bluetooth','unknown',{related_id:first.id})
+  const slot=row('xinput:0','xinput','wireless',{tier:2})
+  const snapshot={devices:[first,second,slot],discovery:[linked]}
+  const visible=discoveryGroups(snapshot,settings())
+  assert.deepEqual(visible.compatible.map(item=>item.id),[first.id,second.id,slot.id])
+  assert.equal(visible.compatible[0].status,'battery')
+  assert.deepEqual(visible.other,[])
+  const retained=discoveryGroups(snapshot,settings([linked.id]))
+  assert.deepEqual(retained.registered.map(item=>item.id),[linked.id])
+  assert.ok(!retained.compatible.some(item=>item.id===first.id))
+})
+
+test('a verified HID alias keeps calibration if its peer has no battery reading',()=>{
+  const peer=row('bt:1','bluetooth_windows','bluetooth')
+  const linked=row('hid:1','hid','bluetooth','unknown',{related_id:peer.id,calibration:true})
+  const snapshot={devices:[],discovery:[peer,linked]}
+  const groups=discoveryGroups(snapshot,settings())
+  assert.deepEqual(groups.other.map(item=>item.id),[linked.id])
+  assert.equal(groups.other[0].status,'calibration')
+})
+
+test('receiver presence, suspected sleep, unknown and manual capability are distinct',()=>{
+  const receiver=row('rx','logitech_g733','usb_receiver')
+  const noBattery=row('hid:1','hid','usb')
+  const configurable=row('hid:2','hid','usb','unknown',{calibration:true})
+  const unknown=row('bt:3','bluetooth_windows','bluetooth')
+  const offline=row('saved','ble','bluetooth')
+  const snapshot={devices:[receiver],discovery:[noBattery,configurable,unknown],known_devices:[offline]}
+  const groups=discoveryGroups(snapshot,settings(['saved']))
+  assert.deepEqual(groups.other.map(item=>item.status),['manual_only','calibration','no_reading','receiver'])
+  assert.equal(groups.registered[0].status,'disconnected')
+  assert.ok(groups.other.every(item=>item.level==='unknown'))
+  snapshot.devices=[{...receiver,level:{percent:78}}]
+  assert.equal(discoveryGroups(snapshot,settings()).compatible[0].id,'rx')
+})
+
+test('hidden devices can return and registered devices do not count as new',()=>{
+  const mouse=row('usb:1','windows_hid','usb',{percent:71})
+  const snapshot={devices:[mouse],known_devices:[mouse]}
+  const hidden=discoveryGroups(snapshot,settings([mouse.id],{[mouse.id]:{hidden:true}}))
+  assert.ok(hidden.compatible[0].hidden)
+  assert.equal(hidden.compatible[0].id,mouse.id)
+  const saved=discoveryGroups(snapshot,settings([mouse.id]))
+  assert.deepEqual(saved.compatible,[])
+  assert.deepEqual(saved.other,[])
+  assert.equal(saved.registered[0].id,mouse.id)
+})

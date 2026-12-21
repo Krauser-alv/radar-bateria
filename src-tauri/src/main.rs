@@ -161,6 +161,11 @@ struct Model {
     search_requested: u64,
     search_completed: u64,
     discovery_requested: bool,
+    discovery_in_flight: bool,
+    search_input_completed: u64,
+    discovery_extra: Vec<device_catalog::Candidate>,
+    discovery_review: bool,
+    discovery_empty: bool,
     inventory: Vec<headsets::DiscoveredHid>,
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
@@ -192,6 +197,20 @@ impl Model {
     fn profile(&self) -> &Profile {
         self.settings.profile(&self.settings.active)
     }
+    fn queue_search(&mut self, discovery: bool) -> bool {
+        let pending = self.is_searching();
+        if pending && (!discovery || self.discovery_requested || self.discovery_in_flight) {
+            return false;
+        }
+        self.search_requested += 1;
+        self.discovery_requested |= discovery;
+        true
+    }
+
+    fn is_searching(&self) -> bool {
+        self.search_completed.min(self.search_input_completed) != self.search_requested
+    }
+
     fn readings(&self) -> Vec<Device> {
         devices::merge(self.pads.clone(), &self.other)
     }
@@ -803,7 +822,9 @@ struct Snapshot {
     internal_devices_shown: bool,
     power_revision: u64,
     known_devices: Vec<KnownDevice>,
-    inventory: Vec<headsets::DiscoveredHid>,
+    discovery: Vec<device_catalog::Candidate>,
+    discovery_review: bool,
+    discovery_empty: bool,
     overlay_devices: Vec<String>,
     overlay_readable: Vec<String>,
     fullscreen: bool,
@@ -895,7 +916,21 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
             })
             .cloned()
             .collect(),
-        inventory: m.inventory.clone(),
+        discovery: m
+            .discovery_extra
+            .iter()
+            .cloned()
+            .chain(m.inventory.iter().filter_map(|item| item.candidate(time)))
+            .filter(|item| {
+                m.settings.bluetooth
+                    || !matches!(
+                        item.device.connection.as_str(),
+                        "bluetooth" | "bluetooth_le"
+                    )
+            })
+            .collect(),
+        discovery_review: m.discovery_review,
+        discovery_empty: m.discovery_empty,
         overlay_devices,
         overlay_readable,
         fullscreen: m.fullscreen,
@@ -904,8 +939,8 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
         hud_capabilities: m.hud_capabilities.clone(),
         compact_open: m.compact_open,
         demo: m.demo,
-        searching: m.search_requested != m.search_completed,
-        search_completed: m.search_completed,
+        searching: m.is_searching(),
+        search_completed: m.search_completed.min(m.search_input_completed),
         editing: m.edit.is_some(),
         message: m.message.clone(),
         notices: m
@@ -998,7 +1033,19 @@ fn preferences(
         }
         m.message = None;
         if m.settings.tracked != old.tracked {
-            let devices = m.readings();
+            let instant = now();
+            let mut devices: Vec<_> = m
+                .discovery_extra
+                .iter()
+                .map(|item| item.device.clone())
+                .chain(
+                    m.inventory
+                        .iter()
+                        .filter_map(|item| item.candidate(instant))
+                        .map(|item| item.device),
+                )
+                .collect();
+            devices.extend(m.readings());
             m.remember_devices(&devices);
         }
         if m.settings.calibrated_devices != old.calibrated_devices {
@@ -1092,12 +1139,24 @@ fn action(
     match kind.as_str() {
         "refresh" | "discover" => {
             let mut model = state.model.lock().unwrap();
-            model.search_requested += 1;
-            model.discovery_requested |= kind == "discover";
+            if !model.queue_search(kind == "discover") {
+                return Ok(());
+            }
             drop(model);
             state.refresh.store(true, Ordering::Relaxed);
             state.scan.store(true, Ordering::Relaxed);
             screen_change(app);
+        }
+        #[cfg(not(feature = "custom-protocol"))]
+        "review_discovery" => {
+            let mut model = state.model.lock().unwrap();
+            if !model.discovery_review {
+                return Err(i18n::tr("native.unknown_action").into());
+            }
+            model.discovery_empty = value.as_deref() == Some("empty");
+            model.queue_search(true);
+            state.scan.store(true, Ordering::Relaxed);
+            state.refresh.store(true, Ordering::Relaxed);
         }
         "edit" => edit(app),
         "stop_edit" => stop_edit(app),
@@ -1155,7 +1214,7 @@ async fn capture_hid(app: AppHandle, id: String) -> Result<Vec<headsets::Capture
             .unwrap()
             .inventory
             .iter()
-            .find(|d| d.id == id)
+            .find(|d| d.id == id && d.can_calibrate())
             .cloned()
             .ok_or(i18n::text(
                 "Vuelve a buscar el dispositivo antes de escanearlo.",
@@ -1589,7 +1648,7 @@ fn needs_hardware_scan(app: &AppHandle, state: &Shared, model: &Model) -> bool {
     // Tracked hardware keeps its existing cadence in the tray. A panel or a pending
     // discovery still needs to see devices that have yet to be added.
     model.settings.tracks_automatic_devices()
-        || model.search_requested != model.search_completed
+        || model.is_searching()
         || state.opening_panel.load(Ordering::Acquire)
         || app.get_webview_window("main").is_some()
 }
@@ -1685,19 +1744,21 @@ fn workers(app: &AppHandle) {
                         std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
+                    let inventory = std::mem::take(&mut model.discovery_requested);
+                    model.discovery_in_flight = inventory;
                     (
                         model.settings.bluetooth,
                         model.search_requested,
-                        std::mem::take(&mut model.discovery_requested),
+                        inventory,
                         model.settings.calibrated_devices.clone(),
                         model.settings.tracked.is_none(),
                     )
                 };
                 let at = now();
                 #[cfg(windows)]
-                let mut other = devices::other(at, bluetooth);
+                let (mut other, discovered) = devices::other(at, bluetooth, inventory);
                 #[cfg(target_os = "linux")]
-                let scan = devices::other(at, bluetooth);
+                let scan = devices::other(at, bluetooth, inventory);
                 let legacy_ids = migrate
                     .then(|| {
                         devices::paired_bluetooth_ids()
@@ -1705,7 +1766,10 @@ fn workers(app: &AppHandle) {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
-                let items = (inventory || !calibrated.is_empty()).then(headsets::discover);
+                let items = (inventory || !calibrated.is_empty())
+                    .then(|| headsets::discover(bluetooth, inventory));
+                #[cfg(target_os = "linux")]
+                let (mut items, mut discovered) = (items, Vec::new());
                 #[cfg(windows)]
                 if !state.capturing.load(Ordering::Acquire) {
                     if let Some(items) = &items {
@@ -1724,6 +1788,10 @@ fn workers(app: &AppHandle) {
                             watch.paths(&scan.internal);
                         }
                         m.update_power(scan.internal, at);
+                        discovered = scan.discovery;
+                        if let Some(items) = &mut items {
+                            headsets::link_upower(items, &scan.hid_links);
+                        }
                         scan.devices
                     }
                     Err(error) => {
@@ -1752,8 +1820,9 @@ fn workers(app: &AppHandle) {
                     .into_iter()
                     .filter(|d| m.settings.bluetooth || d.connection != "bluetooth")
                     .collect();
-                if let Some(items) = items {
-                    m.inventory = items;
+                if inventory {
+                    m.discovery_extra = discovered;
+                    m.inventory = items.unwrap_or_default();
                 }
                 if m.settings.tracked.is_none() {
                     let mut tracked: BTreeSet<_> = m.readings().into_iter().map(|d| d.id).collect();
@@ -1776,6 +1845,7 @@ fn workers(app: &AppHandle) {
                     }
                 }
                 m.search_completed = request;
+                m.discovery_in_flight = false;
                 state.other_updated.store(true, Ordering::Relaxed);
                 due = Instant::now() + Duration::from_secs(m.settings.poll_devices_secs);
             }
@@ -1804,6 +1874,7 @@ fn workers(app: &AppHandle) {
                 {
                     m.pads = devices::xinput(now());
                 }
+                m.search_input_completed = m.search_requested;
                 due = instant
                     + Duration::from_secs(if m.pads.is_empty() {
                         m.settings.poll_secs.max(10)
@@ -1884,8 +1955,12 @@ fn main() {
                 tauri::is_dev() && std::env::args().any(|arg| arg == "--health-review");
             let app_review = tauri::is_dev() && std::env::args().any(|arg| arg == "--app-review");
             let large_review = app_review && std::env::args().any(|arg| arg == "--review-large");
+            let discovery_review =
+                app_review && std::env::args().any(|arg| arg == "--discovery-review");
             let dir = if app_review {
-                std::env::current_exe()?.with_file_name(if large_review {
+                std::env::current_exe()?.with_file_name(if discovery_review {
+                    "Volt-1.2-discovery-review"
+                } else if large_review {
                     "Volt-1.2-review-large"
                 } else {
                     "Volt-1.2-review"
@@ -1909,7 +1984,7 @@ fn main() {
                 && !dir.join("settings.json").exists()
                 && !dir.join("history.sqlite3").exists()
             {
-                review::configure(&mut settings);
+                review::configure(&mut settings, discovery_review);
                 if let Err(error) = storage::save(&dir, &settings) {
                     message = Some(error);
                 }
@@ -2014,6 +2089,11 @@ fn main() {
                 search_requested: 0,
                 search_completed: 0,
                 discovery_requested: false,
+                discovery_in_flight: false,
+                search_input_completed: 0,
+                discovery_extra: Vec::new(),
+                discovery_review,
+                discovery_empty: false,
                 inventory: Vec::new(),
                 layers: BTreeMap::new(),
                 history,

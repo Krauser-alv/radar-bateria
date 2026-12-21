@@ -1,26 +1,26 @@
 <script setup>
-import {t,language,plural,setLanguage} from './i18n.js'
+import {t,language,setLanguage} from './i18n.js'
 import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
-import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Bluetooth,Plus,RefreshCw,Settings2,X} from 'lucide-vue-next'
-import DeviceIcon from './DeviceIcon.vue'
+import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Plus,Settings2,X} from 'lucide-vue-next'
 import DevicesView from './DevicesView.vue'
 import WindowBar from './WindowBar.vue'
-import {clone,defaults,levelText,selected,sources} from './model.js'
+import {clone,defaults,levelText,selected} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
 const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
 const History=defineAsyncComponent(()=>import('./History.vue'))
 const SettingsView=defineAsyncComponent(()=>import('./SettingsView.vue'))
+const DiscoverDevices=defineAsyncComponent(()=>import('./DiscoverDevices.vue'))
 const SetupCalibration=defineAsyncComponent(()=>import('./SetupCalibration.vue'))
 const native=isTauri()
 const nav=computed(()=>[['devices',t('ui.dispositivos'),BatteryMedium],['discover',t('ui.anadir_dispositivo'),Plus],['health',t('ui.salud_de_bateria'),Activity],['settings',t('ui.ajustes'),Settings2]])
 const page=ref('devices')
 const settings=ref(defaults())
-const snapshot=shallowRef({devices:[],known_devices:[],inventory:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
+const snapshot=shallowRef({devices:[],known_devices:[],discovery:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
 watch([()=>settings.value.language,()=>snapshot.value.system_language],([preference,system])=>setLanguage(preference,system??navigator.language),{immediate:true,flush:'sync'})
-const ready=ref(!native),error=ref(''),notice=ref(''),searchPending=ref(false)
+const ready=ref(!native),error=ref(''),notice=ref(''),searchPending=ref(false), discoveryStarted=ref(false)
 const placementKey=ref('group'),historyRevision=ref(0),shortcutDraft=ref(settings.value.shortcut)
 const cardHistory=shallowRef(null), readingAges=ref({}), setup=ref(null), diagnostic=ref(false)
 const historyDevice=ref(''),historyDays=ref(30),loadingCardHistory=ref(false)
@@ -58,14 +58,6 @@ const selectableDevices=computed(()=>{
   const ids=new Set(snapshot.value.overlay_devices)
   return snapshot.value.devices.filter(d=>ids.has(d.id) && !prefs(d.id).hidden)
 })
-const foundDevices=computed(()=>{
-  const live=snapshot.value.devices
-  const names=new Set(live.map(d=>d.name.toLowerCase()))
-  return [
-    ...live.filter(d=>!tracked(d.id)||prefs(d.id).hidden).map(d=>({...d,supported:true})),
-    ...snapshot.value.inventory.filter(d=>!names.has(d.name.toLowerCase())&&!tracked(d.id)),
-  ]
-})
 const searching=computed(()=>searchPending.value || snapshot.value.searching)
 function report(e){error.value=String(e?.message || e)}
 function closeBatteryToast(){clearTimeout(toastTimer);batteryToast.value=null}
@@ -88,7 +80,9 @@ async function sync(){
   const searchCompleted=result.search_completed>snapshot.value.search_completed
   const cardsWereVisible=showCardHistory.value
   snapshot.value=result
-  if(initialSnapshot && result.health_review){
+  if(initialSnapshot && result.discovery_review){
+    page.value='discover'
+  }else if(initialSnapshot && result.health_review){
     page.value='health'
   }
   initialSnapshot=false
@@ -113,6 +107,7 @@ watch(page,(next)=>{
   document.querySelector('.workspace')?.scrollTo(0,0)
   if(next==='discover' && ready.value) void search(true)
 })
+watch(ready,active=>{if(active && page.value==='discover') void search(true)})
 watch([visibleReadings,language],updateReadingAges)
 watch(panelVisible,visible=>{
   if(visible && native && ready.value) void sync().catch(report)
@@ -221,7 +216,9 @@ async function search(discover=false){
   if(searching.value) return
   searchPending.value=true
   error.value=''
-  try {await action(discover?'discover':'refresh')}
+  try {
+    if(await action(discover?'discover':'refresh') && discover) discoveryStarted.value=true
+  }
   finally {searchPending.value=false}
 }
 function prefs(id){
@@ -321,30 +318,17 @@ async function checkDevice(){diagnostic.value=true;await search()}
         @open-history="openHistory" @open-health="openHealth" @manual-level="changeManual"/>
 
       <template v-else-if="page==='discover'">
-        <header class="view-heading">
-          <div><h1>{{setup?t('ui.configurar_dispositivo'):t('ui.anadir_dispositivo')}}</h1><p aria-live="polite">{{setup?setup.name:t('ui.elige_un_dispositivo_para_seguir_su_bateria')}}</p></div>
-          <button v-if="setup" @click="setup=null"><ArrowLeft :size="14"/> {{t('ui.volver')}}</button>
-          <button v-else :disabled="!ready || searching" @click="search(true)"><RefreshCw :size="14" :class="{spinning:searching}"/> {{t('ui.volver_a_buscar')}}</button>
-        </header>
-        <SetupCalibration v-if="setup" :device="setup" :native="native" @save="configuration=>addDevice(setup,configuration)"/>
-        <section v-else class="discover" :aria-label="t('ui.dispositivos_encontrados')" :aria-busy="searching">
-          <div v-for="device in foundDevices" :key="device.id" class="discover-row card">
-            <DeviceIcon :row="device" :size="20"/>
-            <div>
-              <div class="discover-title"><strong>{{name(device)}}</strong><span v-if="device.supported && !receiverOnly(device)" class="compatibility">{{t('ui.compatible')}}</span></div>
-              <small v-if="receiverOnly(device)">{{t('ui.receptor_conectado_enciende_los_audifonos_y_vuelve_a_buscar')}}</small>
-              <small v-else>{{device.manufacturer || (device.connection==='bluetooth'?'Bluetooth':sources[device.source]) || 'HID'}}{{device.channels?' · '+plural('device.channels',device.channels):''}}</small>
-            </div>
-            <small v-if="receiverOnly(device)">{{t('ui.sin_lectura')}}</small>
-            <button v-else-if="device.supported" class="primary" :disabled="searching" @click="addDevice(device)">{{t('ui.anadir')}}</button>
-            <button v-else class="primary" :disabled="searching" @click="beginSetup(device)">{{t('ui.configurar')}}</button>
-          </div>
-          <div v-if="!foundDevices.length && (searching || !snapshot.diagnostic?.upower_error)" class="empty">
-            <h2>{{searching?t('ui.buscando_dispositivos'):t('ui.no_hay_dispositivos_nuevos')}}</h2>
-            <p v-if="!searching">{{t('ui.conecta_un_dispositivo_y_pulsa_volver_a_buscar')}}</p>
-            <button v-if="native && snapshot.diagnostic?.platform !== 'linux' && !searching" @click="action('bluetooth_settings')"><Bluetooth :size="14"/> {{t('ui.abrir_bluetooth_de_windows')}}</button>
-          </div>
-        </section>
+        <template v-if="setup">
+          <header class="view-heading">
+            <div><h1>{{t('ui.configurar_dispositivo')}}</h1><p>{{name(setup)}}</p></div>
+            <button @click="setup=null"><ArrowLeft :size="14" aria-hidden="true"/> {{t('ui.volver')}}</button>
+          </header>
+          <SetupCalibration :device="setup" :native="native" :history="settings.history && setup.known"
+            @save="configuration=>addDevice(setup,configuration)" @history="openHistory(setup.id)" />
+        </template>
+        <DiscoverDevices v-else :snapshot="snapshot" :settings="settings" :ready="ready" :native="native"
+          :searched="discoveryStarted" :searching="searching" @search="search(true)" @add="addDevice"
+          @review="beginSetup" @bluetooth="action('bluetooth_settings')" @scenario="action('review_discovery',$event)" />
       </template>
 
       <BatteryHealthView v-else-if="page==='health'" :native="native" :visible="panelVisible && ready"

@@ -146,16 +146,49 @@ pub struct DiscoveredHid {
     pub id: String,
     name: String,
     category: String,
-    manufacturer: String,
     channels: usize,
+    relevant: bool,
+    calibration: bool,
+    related_id: Option<String>,
+    connection: &'static str,
     #[serde(skip)]
     paths: Vec<String>,
 }
 
-pub fn discover() -> Vec<DiscoveredHid> {
+impl DiscoveredHid {
+    pub fn candidate(&self, at: u64) -> Option<crate::device_catalog::Candidate> {
+        self.relevant.then(|| crate::device_catalog::Candidate {
+            device: Device {
+                id: self.id.clone(),
+                name: self.name.clone(),
+                category: self.category.clone(),
+                source: "hid".into(),
+                connection: self.connection.into(),
+                level: Level::Unknown,
+                charging: false,
+                at,
+            },
+            calibration: self.calibration,
+            related_id: self.related_id.clone(),
+        })
+    }
+
+    pub fn can_calibrate(&self) -> bool {
+        self.calibration
+    }
+}
+
+pub fn discover(bluetooth_enabled: bool, explicit: bool) -> Vec<DiscoveredHid> {
+    let bluetooth = (bluetooth_enabled && explicit)
+        .then(crate::devices::bluetooth_containers)
+        .unwrap_or_default();
     let mut devices = BTreeMap::<String, DiscoveredHid>::new();
     for path in interfaces().into_iter().take(160) {
         if receiver_id(&path.to_ascii_lowercase()).is_some() {
+            continue;
+        }
+        let transport = crate::devices::hid_transport(&path);
+        if !bluetooth_enabled && transport == "bluetooth" {
             continue;
         }
         let Some(handle) = Handle::valid(unsafe {
@@ -178,32 +211,73 @@ pub fn discover() -> Vec<DiscoveredHid> {
         if !unsafe { HidD_GetAttributes(handle.0, &mut data) } || data.VendorID == 0 {
             continue;
         }
-        let name =
-            hid_string(&handle, HidD_GetProductString).unwrap_or_else(|| "Dispositivo HID".into());
-        let manufacturer = hid_string(&handle, HidD_GetManufacturerString)
-            .unwrap_or_else(|| "Fabricante desconocido".into());
-        let serial = crate::devices::hid_container(&path)
-            .or_else(|| hid_string(&handle, HidD_GetSerialNumberString))
+        let name = hid_string(&handle, HidD_GetProductString)
+            .unwrap_or_else(|| crate::i18n::text("Periférico", "Peripheral").into());
+        let container = crate::devices::hid_container(&path);
+        let related_id = container
+            .as_ref()
+            .and_then(|key| bluetooth.get(key))
+            .cloned()
+            .flatten();
+        let serial = container
+            .or_else(|| {
+                hid_string(&handle, HidD_GetSerialNumberString)
+                    .filter(|value| !value.trim().is_empty())
+            })
             .or_else(|| {
                 path.split('#')
                     .nth(2)
                     .and_then(|id| id.rsplit_once('&').map(|(prefix, _)| prefix.to_owned()))
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| path.to_owned());
         let id = format!("hid:{:04x}:{:04x}:{serial}", data.VendorID, data.ProductID);
-        let category = crate::devices::category(&name).to_owned();
+        if id.len() > 256 {
+            continue;
+        }
+        let caps = caps(&handle);
+        let kind = match caps.as_ref().map(|caps| (caps.UsagePage, caps.Usage)) {
+            Some((1, 2)) => "mouse",
+            Some((1, 4 | 5 | 8)) => "controller",
+            Some((1, 6)) => "keyboard",
+            _ => crate::devices::category(&name),
+        };
+        let receiver = crate::device_catalog::receiver_name(&name);
+        let relevant = kind != "other" || receiver;
+        let calibration = caps.as_ref().is_some_and(|caps| {
+            caps.UsagePage >= 0xff00 && (2..=128).contains(&caps.InputReportByteLength)
+        });
+        let connection = if related_id.is_some() {
+            "bluetooth"
+        } else {
+            transport
+        };
+        let connection = if connection == "usb" && receiver {
+            "usb_receiver"
+        } else {
+            connection
+        };
+        let category = kind.to_owned();
         devices
             .entry(id.clone())
             .and_modify(|device| {
                 device.channels += 1;
+                device.calibration |= calibration;
+                if !device.relevant && relevant {
+                    device.name = name.clone();
+                    device.category = category.clone();
+                }
+                device.relevant |= relevant;
                 device.paths.push(path.clone());
             })
             .or_insert(DiscoveredHid {
                 id,
                 name,
                 category,
-                manufacturer,
                 channels: 1,
+                relevant,
+                calibration,
+                related_id,
+                connection,
                 paths: vec![path],
             });
     }
@@ -336,7 +410,7 @@ pub fn calibrated(
                 name: profile.name.clone(),
                 category: profile.category.clone(),
                 source: "calibrated_hid".into(),
-                connection: "usb".into(),
+                connection: candidate.connection.into(),
                 level: level.map_or(Level::Unknown, Level::Percent),
                 charging: false,
                 at,

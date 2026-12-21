@@ -46,6 +46,8 @@ impl ScanError {
 #[derive(Default)]
 pub struct Scan {
     pub devices: Vec<Device>,
+    pub discovery: Vec<crate::device_catalog::Candidate>,
+    pub hid_links: Vec<(String, String)>,
     pub internal: InternalScan,
     pub error: Option<ScanError>,
 }
@@ -63,12 +65,12 @@ pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
     pads
 }
 
-pub fn other(at: u64, bluetooth: bool) -> Result<Scan, ScanError> {
-    collect(at, bluetooth, false)
+pub fn other(at: u64, bluetooth: bool, discovery: bool) -> Result<Scan, ScanError> {
+    collect(at, bluetooth, false, discovery)
 }
 
 pub fn power(at: u64) -> Result<InternalScan, ScanError> {
-    Ok(collect(at, false, true)?.internal)
+    Ok(collect(at, false, true, false)?.internal)
 }
 
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -113,7 +115,12 @@ fn properties(bus: &gio::DBusConnection, path: &str) -> Result<Option<Properties
     }
 }
 
-fn collect(at: u64, bluetooth: bool, internal_only: bool) -> Result<Scan, ScanError> {
+fn collect(
+    at: u64,
+    bluetooth: bool,
+    internal_only: bool,
+    discovery: bool,
+) -> Result<Scan, ScanError> {
     let bus = gio::bus_get_sync(gio::BusType::System, None::<&Cancellable>)
         .map_err(|_| ScanError::Bus)?;
     let reply = upower_call(&bus, ROOT, SERVICE, "EnumerateDevices", None)
@@ -127,6 +134,7 @@ fn collect(at: u64, bluetooth: bool, internal_only: bool) -> Result<Scan, ScanEr
         bluetooth,
         |path| properties(&bus, path),
         internal_only,
+        discovery,
     );
     if !result.internal.batteries.is_empty() {
         // The UPower API guarantees DisplayDevice's path, including across service restarts.
@@ -259,6 +267,7 @@ impl PowerWatch {
             false,
             |path| properties(&bus, path),
             true,
+            false,
         );
         if !scan.internal.batteries.is_empty() {
             scan.internal.system = properties(&bus, DISPLAY)
@@ -276,6 +285,7 @@ fn scan<'a>(
     bluetooth: bool,
     mut properties: impl FnMut(&str) -> Result<Option<Properties>, ()>,
     internal_only: bool,
+    discovery: bool,
 ) -> Scan {
     let mut result = Scan::default();
     for path in paths {
@@ -290,7 +300,28 @@ fn scan<'a>(
                         .batteries
                         .extend(internal_reading(path, &props, at));
                 } else if !internal_only {
-                    result.devices.extend(reading(path, &props, at, bluetooth));
+                    let reading = reading(path, &props, at, bluetooth);
+                    if let Some(device) = reading {
+                        if let Some(native) = props
+                            .get("NativePath")
+                            .and_then(Variant::str)
+                            .filter(|_| discovery)
+                        {
+                            result
+                                .hid_links
+                                .push((native.to_owned(), device.id.clone()));
+                        }
+                        result.devices.push(device);
+                    } else if let Some(device) = discovery
+                        .then(|| peripheral(path, &props, at, bluetooth))
+                        .flatten()
+                    {
+                        result.discovery.push(crate::device_catalog::Candidate {
+                            device,
+                            calibration: false,
+                            related_id: None,
+                        });
+                    }
                 }
             }
             Ok(None) => {}
@@ -378,7 +409,7 @@ fn internal_reading(path: &str, props: &Properties, at: u64) -> Option<InternalR
     })
 }
 
-pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) -> Option<Device> {
+fn peripheral(path: &str, props: &Properties, at: u64, bluetooth: bool) -> Option<Device> {
     let kind = props.get("Type")?.get::<u32>()?;
     if kind <= 1 || props.get("IsPresent").and_then(Variant::get::<bool>) != Some(true) {
         return None;
@@ -394,35 +425,14 @@ pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) 
     if wireless && !bluetooth {
         return None;
     }
-    let updated = props.get("UpdateTime")?.get::<u64>()?;
-    if updated == 0 || updated > at {
-        return None;
-    }
-    let state = props
-        .get("State")
-        .and_then(Variant::get::<u32>)
-        .unwrap_or(0);
-    let level = match props.get("BatteryLevel").and_then(Variant::get::<u32>) {
-        Some(4) => Level::Tier(0),
-        Some(3) => Level::Tier(1),
-        Some(6) => Level::Tier(2),
-        Some(7 | 8) => Level::Tier(3),
-        _ => {
-            let percent = props.get("Percentage")?.get::<f64>()?;
-            if !(0.0..=100.0).contains(&percent) {
-                return None;
-            }
-            Level::Percent(percent.round() as u8)
-        }
-    };
     let (fallback, device_category) = match kind {
-        2 => ("Batería", "other"),
+        2 => (crate::i18n::text("Batería", "Battery"), "other"),
         3 => ("UPS", "other"),
-        5 => ("Ratón", "mouse"),
-        6 => ("Teclado", "keyboard"),
-        12 => ("Mando", "controller"),
-        17 | 19 => ("Audífonos", "headset"),
-        _ => ("Dispositivo", "other"),
+        5 => (crate::i18n::text("Ratón", "Mouse"), "mouse"),
+        6 => (crate::i18n::text("Teclado", "Keyboard"), "keyboard"),
+        12 => (crate::i18n::text("Mando", "Controller"), "controller"),
+        17 | 19 => (crate::i18n::text("Audífonos", "Headphones"), "headset"),
+        _ => (crate::i18n::text("Periférico", "Peripheral"), "other"),
     };
     let name = props
         .get("Model")
@@ -440,11 +450,55 @@ pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) 
         }
         .into(),
         source: "upower".into(),
-        connection: if wireless { "bluetooth" } else { "system" }.into(),
-        level,
-        charging: state == 1,
-        at: updated,
+        connection: if wireless {
+            "bluetooth"
+        } else if native.split('/').any(|segment| {
+            segment
+                .strip_prefix("usb")
+                .is_some_and(|bus| !bus.is_empty() && bus.bytes().all(|b| b.is_ascii_digit()))
+        }) {
+            "usb"
+        } else {
+            "system"
+        }
+        .into(),
+        level: Level::Unknown,
+        charging: false,
+        at,
     })
+}
+
+pub(crate) fn reading(path: &str, props: &Properties, at: u64, bluetooth: bool) -> Option<Device> {
+    let mut device = peripheral(path, props, at, bluetooth)?;
+    let updated = props.get("UpdateTime")?.get::<u64>()?;
+    if updated == 0 || updated > at {
+        return None;
+    }
+    let state = props
+        .get("State")
+        .and_then(Variant::get::<u32>)
+        .unwrap_or(0);
+    let level = match props.get("BatteryLevel").and_then(Variant::get::<u32>) {
+        Some(4) => Level::Tier(0),
+        Some(3) => Level::Tier(1),
+        Some(6) => Level::Tier(2),
+        Some(7 | 8) => Level::Tier(3),
+        _ => {
+            let percent = props.get("Percentage")?.get::<f64>()?;
+            if !(0.0..=100.0).contains(&percent)
+                || (percent == 0.0
+                    && state == 0
+                    && props.get("BatteryLevel").and_then(Variant::get::<u32>) != Some(1))
+            {
+                return None;
+            }
+            Level::Percent(percent.round() as u8)
+        }
+    };
+    device.level = level;
+    device.charging = state == 1;
+    device.at = updated;
+    Some(device)
 }
 
 #[cfg(test)]
@@ -509,6 +563,7 @@ mod tests {
             true,
             |_| Ok(Some(props.clone())),
             false,
+            true,
         );
         assert_eq!(scan.internal.batteries.len(), 2);
         assert!(scan.devices.is_empty());
@@ -536,13 +591,13 @@ mod tests {
 
     #[test]
     fn empty_enumeration_and_disconnect_races_are_distinct_from_read_errors() {
-        let empty = scan([], 42, true, |_| unreachable!(), false);
+        let empty = scan([], 42, true, |_| unreachable!(), false, true);
         assert!(empty.devices.is_empty());
         assert_eq!(empty.error, None);
-        let removed = scan(["/device"], 42, true, |_| Ok(None), false);
+        let removed = scan(["/device"], 42, true, |_| Ok(None), false, true);
         assert!(removed.devices.is_empty());
         assert_eq!(removed.error, None);
-        let unavailable = scan(["/device"], 42, true, |_| Err(()), false);
+        let unavailable = scan(["/device"], 42, true, |_| Err(()), false, true);
         assert!(unavailable.devices.is_empty());
         assert_eq!(unavailable.error, Some(ScanError::Partial));
 
@@ -563,9 +618,56 @@ mod tests {
                 }
             },
             false,
+            true,
         );
         assert_eq!(partial.devices[0].at, 40);
         assert_eq!(partial.error, Some(ScanError::Partial));
+    }
+
+    #[test]
+    fn bluetooth_disabled_keeps_usb_and_never_turns_unknown_into_zero() {
+        let usb = Properties::from([
+            ("Type".into(), 5u32.into()),
+            ("IsPresent".into(), true.into()),
+            (
+                "NativePath".into(),
+                "/sys/devices/usb1/1-2/0003:ABCD:1200.0001".into(),
+            ),
+            ("UpdateTime".into(), 95u64.into()),
+            ("State".into(), 2u32.into()),
+            ("Percentage".into(), 48.0f64.into()),
+        ]);
+        let mut bt = usb.clone();
+        bt.insert("NativePath".into(), "/org/bluez/hci0/dev_fixture".into());
+        let mut unknown = usb.clone();
+        unknown.insert("Percentage".into(), 0.0f64.into());
+        unknown.insert("State".into(), 0u32.into());
+        unknown.insert("BatteryLevel".into(), 0u32.into());
+        let mut zero = unknown.clone();
+        zero.insert("BatteryLevel".into(), 1u32.into());
+        assert_eq!(
+            reading("/zero", &zero, 100, false).unwrap().level,
+            Level::Percent(0)
+        );
+        let report = scan(
+            ["/usb", "/bt", "/unknown"],
+            100,
+            false,
+            |path| {
+                Ok(Some(match path {
+                    "/bt" => bt.clone(),
+                    "/usb" => usb.clone(),
+                    _ => unknown.clone(),
+                }))
+            },
+            false,
+            true,
+        );
+        assert_eq!(report.devices.len(), 1);
+        assert_eq!(report.devices[0].connection, "usb");
+        assert_eq!(report.devices[0].level, Level::Percent(48));
+        assert_eq!(report.discovery.len(), 1);
+        assert_eq!(report.discovery[0].device.level, Level::Unknown);
     }
 
     #[test]

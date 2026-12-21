@@ -43,7 +43,7 @@ const DEVICES: [(&str, &str, &str, &str, Level); 4] = [
     ),
 ];
 
-pub fn configure(settings: &mut Settings) {
+pub fn configure(settings: &mut Settings, discovery: bool) {
     settings.tracked = Some(
         DEVICES
             .iter()
@@ -51,6 +51,14 @@ pub fn configure(settings: &mut Settings) {
             .chain([OFFLINE.to_string()])
             .collect(),
     );
+    if discovery {
+        settings.tracked = Some(
+            ["review:registered", "review:hidden", OFFLINE]
+                .map(String::from)
+                .into(),
+        );
+        settings.language = crate::i18n::Preference::Es;
+    }
     settings.show_internal_batteries = Some(true);
     settings.shortcut_enabled = false;
     settings.startup = false;
@@ -71,6 +79,121 @@ fn readings(at: u64) -> Vec<Device> {
             at,
         })
         .collect()
+}
+
+fn discovery_devices(at: u64, empty: bool) -> (Vec<Device>, Vec<crate::device_catalog::Candidate>) {
+    let reading =
+        |id: &str, name: &str, category: &str, source: &str, connection: &str, level| Device {
+            id: id.into(),
+            name: name.into(),
+            category: category.into(),
+            source: source.into(),
+            connection: connection.into(),
+            level,
+            charging: false,
+            at,
+        };
+    let mut devices = vec![reading(
+        "review:registered",
+        "Review Tracked Mouse",
+        "mouse",
+        "ble",
+        "bluetooth",
+        Level::Percent(44),
+    )];
+    if empty {
+        return (devices, Vec::new());
+    }
+    devices.extend([
+        reading(
+            "review:discover-xbox",
+            "Xbox Wireless Controller (simulado)",
+            "controller",
+            "xinput",
+            "wireless",
+            Level::Tier(2),
+        ),
+        reading(
+            "review:discover-ble",
+            "Review BLE Mouse",
+            "mouse",
+            "ble",
+            "bluetooth",
+            Level::Percent(64),
+        ),
+        reading(
+            "review:discover-ble2",
+            "Review BLE Mouse",
+            "mouse",
+            "ble",
+            "bluetooth",
+            Level::Percent(36),
+        ),
+        reading(
+            "review:discover-bt",
+            "Review Bluetooth Headphones",
+            "headset",
+            "bluetooth_windows",
+            "bluetooth",
+            Level::Percent(52),
+        ),
+        reading(
+            "review:discover-g733",
+            "Logitech G733 (simulado)",
+            "headset",
+            "logitech_g733",
+            "usb_receiver",
+            Level::Percent(78),
+        ),
+        reading(
+            "review:receiver-waiting",
+            "Logitech G733 · receptor de prueba",
+            "headset",
+            "logitech_g733",
+            "usb_receiver",
+            Level::Unknown,
+        ),
+        reading(
+            "review:hidden",
+            "Review Hidden Keyboard",
+            "keyboard",
+            "ble",
+            "bluetooth",
+            Level::Percent(93),
+        ),
+    ]);
+    let candidates = [
+        (
+            reading(
+                "review:discover-usb",
+                "Review USB Keyboard",
+                "keyboard",
+                "hid",
+                "usb",
+                Level::Unknown,
+            ),
+            None,
+        ),
+        (
+            reading(
+                "review:discover-alias",
+                "Review BLE Mouse",
+                "mouse",
+                "hid",
+                "bluetooth",
+                Level::Unknown,
+            ),
+            Some("review:discover-ble".into()),
+        ),
+    ]
+    .into_iter()
+    .map(|(device, related_id)| crate::device_catalog::Candidate {
+        device,
+        calibration: false,
+        related_id,
+    })
+    .collect();
+    (devices, candidates)
 }
 
 fn power(at: u64) -> InternalScan {
@@ -113,6 +236,14 @@ pub fn start(app: &AppHandle) {
         let mut due = Instant::now();
         {
             let mut model = state.model.lock().unwrap();
+            if model.discovery_review && !model.settings.devices.contains_key("review:hidden") {
+                model
+                    .settings
+                    .devices
+                    .entry("review:hidden".into())
+                    .or_default()
+                    .hidden = true;
+            }
             model.remember_device(KnownDevice {
                 id: OFFLINE.into(),
                 name: "Review Offline Mouse".into(),
@@ -127,11 +258,22 @@ pub fn start(app: &AppHandle) {
             let editing = model.edit.is_some();
             let refresh = requested || Instant::now() >= due;
             if refresh {
-                model.other = readings(at);
+                if model.discovery_review {
+                    let (mut devices, candidates) = discovery_devices(at, model.discovery_empty);
+                    if !model.settings.bluetooth {
+                        devices.retain(|device| device.connection != "bluetooth");
+                    }
+                    model.other = devices;
+                    model.discovery_extra = candidates;
+                } else {
+                    model.other = readings(at);
+                }
                 model.update_power(power(at), at);
                 model.apply_readings(at);
                 model.search_completed = model.search_requested;
+                model.search_input_completed = model.search_requested;
                 model.discovery_requested = false;
+                model.discovery_in_flight = false;
                 due = Instant::now() + Duration::from_secs(model.settings.poll_devices_secs);
             }
             drop(model);

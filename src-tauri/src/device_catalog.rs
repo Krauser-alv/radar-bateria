@@ -1,5 +1,23 @@
+use crate::domain::Device;
 #[cfg(not(feature = "custom-protocol"))]
-use crate::domain::{Device, Level};
+use crate::domain::Level;
+use serde::Serialize;
+
+#[derive(Clone, Serialize)]
+pub struct Candidate {
+    #[serde(flatten)]
+    pub device: Device,
+    pub calibration: bool,
+    // A second view of this exact device, established from OS identity.
+    pub related_id: Option<String>,
+}
+
+pub fn receiver_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["receiver", "receptor", "dongle", "récepteur", "empfänger"]
+        .iter()
+        .any(|word| name.contains(word))
+}
 
 pub fn category(name: &str) -> &'static str {
     let name = name.to_lowercase();
