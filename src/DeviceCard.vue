@@ -3,7 +3,7 @@ import {t} from './i18n.js'
 import {computed} from 'vue'
 import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
 import DeviceIconPicker from './DeviceIconPicker.vue'
-import {labels,levelText,tone} from './model.js'
+import {displayName,labels,levelText,tone} from './model.js'
 
 const props=defineProps({
   device:Object,options:Object,readingAge:String,chart:Object,historyUnavailable:String,
@@ -12,7 +12,7 @@ const props=defineProps({
 })
 defineEmits(['option','open-history','open-health','manual-level','move','threshold'])
 
-const name=computed(()=>props.options.alias || props.device.name)
+const name=computed(()=>displayName(props.device,props.options))
 const chargeWidth=computed(()=>{
   const level=props.device.level
   if(typeof level?.percent==='number') return level.percent

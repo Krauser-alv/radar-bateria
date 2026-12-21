@@ -35,6 +35,11 @@ export function samples(count=2) {
       charging:i===2, low:false, demo:true}
   })
 }
+export function displayName(device,options={}) {
+  if(options.alias)return options.alias
+  const internal=device.category==='internal' && /^Batería interna (\d+)$/.exec(device.name)
+  return internal?t('native.internal_battery',{count:internal[1]}):device.name
+}
 export function levelText(level) {
   if (typeof level?.percent === 'number') return level.percent+' %'
   if (typeof level?.tier === 'number') return labels.value[level.tier] ?? t('ui.sin_lectura')

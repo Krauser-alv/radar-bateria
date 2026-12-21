@@ -6,6 +6,8 @@ const catalogs={es,en}
 export const language=ref('es')
 export const systemLanguage=ref('es')
 export const regionalLocale=computed(()=>language.value==='en'?'en-US':'es-MX')
+const numbers=computed(()=>new Intl.NumberFormat(regionalLocale.value))
+const plurals=computed(()=>new Intl.PluralRules(regionalLocale.value))
 
 export function supportedLanguage(tag){
   return typeof tag==='string' && /^en(?:[-_]|$)/i.test(tag)?'en':'es'
@@ -17,18 +19,18 @@ export function setLanguage(preference,systemTag){
   if(typeof document!=='undefined')document.documentElement.lang=language.value
 }
 
-export function t(key,params={}){
+export function t(key,params){
   const message=catalogs[language.value]?.[key]??catalogs.es[key]??key
-  return message.replace(/\{(\w+)\}/g,(token,name)=>Object.hasOwn(params,name)?String(params[name]):token)
+  return params?message.replace(/\{(\w+)\}/g,(token,name)=>Object.hasOwn(params,name)?String(params[name]):token):message
 }
 
 export function plural(key,count,params={}){
-  const rule=new Intl.PluralRules(regionalLocale.value).select(count)
+  const rule=plurals.value.select(count)
   return t(key+'.'+rule,{...params,count:formatNumber(count)})
 }
 
-export function formatNumber(value,options={}){
-  return new Intl.NumberFormat(regionalLocale.value,options).format(value)
+export function formatNumber(value,options){
+  return (options?new Intl.NumberFormat(regionalLocale.value,options):numbers.value).format(value)
 }
 
 export function localizedTarget(target){

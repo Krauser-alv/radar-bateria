@@ -26,7 +26,13 @@ pub fn load(dir: &Path) -> (Settings, Option<String>) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (Settings::default(), None),
         Err(e) => (
             Settings::default(),
-            Some(format!("No se pudo leer la configuración: {e}")),
+            Some(format!(
+                "{}: {e}",
+                crate::i18n::text(
+                    "No se pudo leer la configuración",
+                    "Could not read settings"
+                )
+            )),
         ),
     }
 }
@@ -76,6 +82,12 @@ pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
         }
         fields.insert("version".into(), 4.into());
     }
+    if fields
+        .get("language")
+        .is_some_and(|value| !matches!(value.as_str(), Some("system" | "es" | "en")))
+    {
+        fields.insert("language".into(), "system".into());
+    }
     let s: Settings = serde_json::from_value(document).map_err(|_| invalid())?;
     s.validate()?;
     Ok(s)
@@ -86,16 +98,45 @@ pub fn save(dir: &Path, s: &Settings) -> Result<(), String> {
     parse(&bytes)?;
     let temp = dir.join("settings.tmp");
     let path = dir.join("settings.json");
-    let mut file =
-        fs::File::create(&temp).map_err(|e| format!("No se pudo abrir la copia temporal: {e}"))?;
-    file.write_all(&bytes)
-        .map_err(|e| format!("No se pudo escribir la configuración: {e}"))?;
-    file.sync_all()
-        .map_err(|e| format!("No se pudo sincronizar la configuración: {e}"))?;
+    let mut file = fs::File::create(&temp).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::text(
+                "No se pudo abrir la copia temporal",
+                "Could not open the temporary file"
+            )
+        )
+    })?;
+    file.write_all(&bytes).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::text(
+                "No se pudo escribir la configuración",
+                "Could not write settings"
+            )
+        )
+    })?;
+    file.sync_all().map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::text(
+                "No se pudo sincronizar la configuración",
+                "Could not synchronize settings"
+            )
+        )
+    })?;
     drop(file);
     fs::rename(&temp, &path)
         .or_else(|_| native::move_file(&temp, &path))
-        .map_err(|e| format!("No se pudo sustituir la configuración: {e}"))
+        .map_err(|e| {
+            format!(
+                "{}: {e}",
+                crate::i18n::text(
+                    "No se pudo sustituir la configuración",
+                    "Could not replace settings"
+                )
+            )
+        })
 }
 
 #[cfg(test)]

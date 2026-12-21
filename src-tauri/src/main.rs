@@ -266,7 +266,13 @@ impl Model {
         }
         if let Some(db) = &self.history {
             if let Err(error) = db.remember_device(&entry) {
-                self.message = Some(format!("No se pudo guardar el dispositivo: {error}"));
+                self.message = Some(format!(
+                    "{}: {error}",
+                    i18n::text(
+                        "No se pudo guardar el dispositivo",
+                        "Could not save the device"
+                    )
+                ));
                 return;
             }
         }
@@ -587,8 +593,13 @@ fn draw(app: &AppHandle) {
     };
     let result = state.hud.lock().unwrap().sync(app, &layers);
     if let Err(error) = result {
-        state.model.lock().unwrap().message =
-            Some(format!("No se pudo dibujar el indicador: {error}"));
+        state.model.lock().unwrap().message = Some(format!(
+            "{}: {error}",
+            i18n::text(
+                "No se pudo dibujar el indicador",
+                "Could not draw the indicator"
+            )
+        ));
     }
 }
 #[cfg(target_os = "linux")]
@@ -1866,7 +1877,13 @@ fn main() {
                         category,
                     };
                     if let Err(error) = db.remember_device(&entry) {
-                        message = Some(format!("No se pudo recuperar un dispositivo: {error}"));
+                        message = Some(format!(
+                            "{}: {error}",
+                            i18n::text(
+                                "No se pudo recuperar un dispositivo",
+                                "Could not recover a device"
+                            )
+                        ));
                     }
                     known_devices.insert(id, entry);
                 }

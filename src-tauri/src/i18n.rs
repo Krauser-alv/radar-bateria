@@ -130,6 +130,10 @@ mod tests {
     fn existing_preferences_preserve_values_and_default_language() {
         let previous = crate::storage::parse(br#"{"version":4,"poll_secs":42,"tracked":["known"],"devices":{"known":{"alias":"Custom Name"}}}"#).unwrap();
         assert_eq!(previous.language, Preference::System);
+        let unsupported =
+            crate::storage::parse(br#"{"version":4,"language":"fr","poll_secs":37}"#).unwrap();
+        assert_eq!(unsupported.language, Preference::System);
+        assert_eq!(unsupported.poll_secs, 37);
         assert_eq!(previous.poll_secs, 42);
         assert_eq!(previous.devices["known"].alias, "Custom Name");
         let mut current = previous;

@@ -27,9 +27,10 @@ jobs:
           workspaces: src-tauri
       - name: Dependencias GTK y entornos gráficos
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsqlite3-dev upower libgtk-layer-shell0 xvfb x11-utils xdotool openbox picom imagemagick sway grim weston jq webkit2gtk-driver dbus-x11
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsqlite3-dev upower libgtk-layer-shell0 xvfb x11-utils xdotool openbox picom imagemagick sway grim weston jq webkit2gtk-driver dbus-x11
       - name: Pruebas y compilación sin paquete
+        id: compile
         run: |
           npm ci
           npm test
@@ -47,7 +48,7 @@ jobs:
         if: success()
         run: dbus-run-session -- bash scripts/audit/linux-review.sh weston
       - name: Panel nativo WebKitGTK (dos idiomas y temas)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |
           cargo install tauri-driver --locked --version 2.0.6
           xvfb-run -a -s '-screen 0 1920x1080x24' dbus-run-session -- bash scripts/audit/panel-review.sh
@@ -56,4 +57,28 @@ jobs:
         with:
           name: radar-linux-app-review
           path: app-review-results/
+          retention-days: 7
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Revisar avisos JavaScript y Rust
+        run: |
+          mkdir -p dependency-results
+          npm_status=0
+          npm audit --json >dependency-results/npm.json || npm_status=$?
+          cargo install cargo-audit --locked --root "$RUNNER_TEMP/radar-audit"
+          rust_status=0
+          "$RUNNER_TEMP/radar-audit/bin/cargo-audit" audit --file src-tauri/Cargo.lock --json >dependency-results/rust.json || rust_status=$?
+          if [ "$npm_status" -ne 0 ] || [ "$rust_status" -ne 0 ]; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-dependency-review
+          path: dependency-results/
           retention-days: 7

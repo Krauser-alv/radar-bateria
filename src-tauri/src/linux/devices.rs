@@ -25,9 +25,18 @@ pub enum ScanError {
 impl ScanError {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Bus => "No se pudo conectar al bus del sistema para consultar UPower.",
-            Self::Enumerate => "UPower no respondió con una lista de dispositivos.",
-            Self::Partial => "UPower no pudo leer todos los dispositivos.",
+            Self::Bus => crate::i18n::text(
+                "No se pudo conectar al bus del sistema para consultar UPower.",
+                "Could not connect to the system bus to query UPower.",
+            ),
+            Self::Enumerate => crate::i18n::text(
+                "UPower no respondió con una lista de dispositivos.",
+                "UPower did not return a device list.",
+            ),
+            Self::Partial => crate::i18n::text(
+                "UPower no pudo leer todos los dispositivos.",
+                "UPower could not read all devices.",
+            ),
         }
     }
 }

@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.2.0 (en desarrollo)
+
+- Español, inglés e idioma del sistema con persistencia y actualización de bandeja y panel.
+- Indicador nativo GTK/Cairo en Linux con detección de X11 y Layer Shell y alternativa compacta.
+- Retención indefinida opcional, respaldo y restauración de historial SQLite con copia previa.
+- Comprobación de versiones oficiales opcional, sin descarga ni instalación automática.
+- Entorno de revisión aislado y validación multiplataforma ampliada.
+
 ## 1.0.0
 
 - Primera publicación como repositorio independiente de Radar de Batería.
