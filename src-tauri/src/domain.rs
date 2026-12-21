@@ -70,6 +70,19 @@ pub struct ManualDevice {
     pub category: String,
     pub percent: u8,
     pub at: u64,
+    #[serde(default)]
+    pub mode: BatteryMode,
+    #[serde(default)]
+    pub automatic_seen: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatteryMode {
+    #[default]
+    Fallback,
+    Automatic,
+    Manual,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,10 +404,50 @@ impl Settings {
     #[cfg(windows)]
     pub fn tracks_automatic_devices(&self) -> bool {
         self.tracked.as_ref().is_none_or(|tracked| {
-            tracked
-                .iter()
-                .any(|id| !self.manual_devices.contains_key(id))
+            tracked.iter().any(|id| match self.manual_devices.get(id) {
+                Some(manual) => manual.mode != BatteryMode::Manual && !id.starts_with("manual:"),
+                None => true,
+            })
         })
+    }
+
+    pub fn resolve_battery(&self, id: &str, reading: Option<Device>, now: u64) -> Option<Device> {
+        let current = reading.filter(|d| d.at <= now && recent(d, self, now));
+        let Some(manual) = self.manual_devices.get(id) else {
+            return current;
+        };
+        let use_manual = match manual.mode {
+            BatteryMode::Manual => true,
+            BatteryMode::Automatic => false,
+            BatteryMode::Fallback => {
+                !manual.automatic_seen
+                    && !current.as_ref().is_some_and(|d| {
+                        d.level.valid() || d.level == Level::Wired || d.source == "logitech_g733"
+                    })
+            }
+        };
+        if !use_manual {
+            return current;
+        }
+        Some(Device {
+            id: id.into(),
+            name: current.as_ref().map_or(&manual.name, |d| &d.name).clone(),
+            category: current
+                .as_ref()
+                .map_or(&manual.category, |d| &d.category)
+                .clone(),
+            source: "manual".into(),
+            connection: current.map_or_else(|| "manual".into(), |d| d.connection),
+            level: Level::Percent(manual.percent),
+            charging: false,
+            at: manual.at,
+        })
+    }
+
+    pub fn uses_automatic(&self, id: &str) -> bool {
+        self.manual_devices
+            .get(id)
+            .is_none_or(|manual| manual.mode != BatteryMode::Manual)
     }
 
     pub fn active_shortcut(&self) -> &str {
@@ -450,14 +503,7 @@ fn identifier(s: &str) -> bool {
 }
 
 pub fn selectable(d: &Device, settings: &Settings, now: u64) -> bool {
-    d.level.valid()
-        && d.source != "manual"
-        && settings.tracks(&d.id)
-        && recent(d, settings, now)
-        && !settings
-            .devices
-            .get(&d.id)
-            .is_some_and(|prefs| prefs.hidden)
+    d.level.valid() && d.at <= now && recent(d, settings, now) && overlay_candidate(d, settings)
 }
 
 pub fn recent(d: &Device, settings: &Settings, now: u64) -> bool {
@@ -471,6 +517,7 @@ pub fn recent(d: &Device, settings: &Settings, now: u64) -> bool {
 
 pub fn overlay_candidate(d: &Device, settings: &Settings) -> bool {
     d.source != "manual"
+        && settings.uses_automatic(&d.id)
         && settings.tracks(&d.id)
         && !settings
             .devices
@@ -515,6 +562,8 @@ mod tests {
                 category: "other".into(),
                 percent: 50,
                 at: 1,
+                mode: BatteryMode::Fallback,
+                automatic_seen: false,
             },
         );
         assert!(!settings.tracks_automatic_devices());
@@ -522,6 +571,114 @@ mod tests {
         assert!(settings.tracks_automatic_devices());
         settings.tracked = None;
         assert!(settings.tracks_automatic_devices());
+    }
+
+    fn peripheral_with_backup() -> (Settings, Device) {
+        let mut settings = Settings::default();
+        let device = Device {
+            id: "usb:receiver".into(),
+            name: "Headset".into(),
+            category: "headset".into(),
+            source: "logitech_g733".into(),
+            connection: "usb_receiver".into(),
+            level: Level::Percent(78),
+            charging: true,
+            at: 200,
+        };
+        settings.tracked = Some(BTreeSet::from([device.id.clone()]));
+        settings.manual_devices.insert(
+            device.id.clone(),
+            serde_json::from_value(serde_json::json!({
+                "name": "Saved headset", "category": "headset", "percent":20, "at":100,
+            }))
+            .unwrap(),
+        );
+        (settings, device)
+    }
+
+    #[test]
+    fn valid_hardware_has_priority_over_legacy_manual_backup_even_at_zero() {
+        let (mut settings, mut device) = peripheral_with_backup();
+        let id = device.id.clone();
+        let manual = settings.resolve_battery(&id, None, 200).unwrap();
+        assert_eq!(
+            (manual.level, manual.source.as_str(), manual.at),
+            (Level::Percent(20), "manual", 100)
+        );
+        assert_eq!(
+            settings.resolve_battery(&id, Some(device.clone()), 200),
+            Some(device.clone())
+        );
+        settings.manual_devices.get_mut(&id).unwrap().percent = 50;
+        device.level = Level::Percent(0);
+        assert_eq!(
+            settings.resolve_battery(&id, Some(device.clone()), 200),
+            Some(device.clone())
+        );
+        assert!(selectable(&device, &settings, 200));
+    }
+
+    #[test]
+    fn unavailable_receiver_and_expired_or_disconnected_hardware_preserve_unknown() {
+        let (mut settings, mut device) = peripheral_with_backup();
+        let id = device.id.clone();
+        device.level = Level::Unknown;
+        assert_eq!(
+            settings.resolve_battery(&id, Some(device.clone()), 200),
+            Some(device.clone())
+        );
+        settings.manual_devices.get_mut(&id).unwrap().automatic_seen = true;
+        assert_eq!(settings.resolve_battery(&id, None, 400), None);
+        assert_eq!(
+            settings.resolve_battery(&id, Some(device.clone()), 400),
+            None
+        );
+        device.level = Level::Percent(78);
+        device.at = 400;
+        assert_eq!(
+            settings.resolve_battery(&id, Some(device.clone()), 400),
+            Some(device)
+        );
+    }
+
+    #[test]
+    fn explicit_manual_mode_and_prior_hardware_survive_restart_without_changing_identity() {
+        let (mut settings, device) = peripheral_with_backup();
+        let id = device.id.clone();
+        let manual = settings.manual_devices.get_mut(&id).unwrap();
+        manual.automatic_seen = true;
+        manual.mode = BatteryMode::Manual;
+        settings.devices.insert(
+            id.clone(),
+            DeviceOptions {
+                alias: "Personal headset".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        let mut restored: Settings =
+            serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        restored.validate().unwrap();
+        let resolved = restored
+            .resolve_battery(&id, Some(device.clone()), 200)
+            .unwrap();
+        assert_eq!(resolved.id, id);
+        assert_eq!(resolved.level, Level::Percent(20));
+        assert_eq!(resolved.connection, "usb_receiver");
+        assert!(!resolved.charging);
+        assert!(restored.devices[&id].hidden);
+        assert_eq!(restored.devices[&id].alias, "Personal headset");
+        assert!(!selectable(&device, &restored, 200));
+        restored.devices.get_mut(&id).unwrap().hidden = false;
+        assert!(!selectable(&device, &restored, 200));
+        restored.manual_devices.get_mut(&id).unwrap().mode = BatteryMode::Automatic;
+        assert!(selectable(&device, &restored, 200));
+        assert_eq!(
+            restored.resolve_battery(&id, Some(device.clone()), 200),
+            Some(device)
+        );
+        assert_eq!(restored.resolve_battery(&id, None, 200), None);
+        assert_eq!(restored.manual_devices[&id].percent, 20);
     }
 
     #[test]

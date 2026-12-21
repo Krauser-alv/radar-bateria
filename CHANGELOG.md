@@ -9,6 +9,10 @@
 - Historial desde 7 días hasta todo el registro, con gráficas acotadas y exportación CSV progresiva. La restauración avisa si el límite vigente puede retirar lecturas recuperadas y conserva el consentimiento local de actualizaciones.
 - Consulta opcional de publicaciones oficiales, con avisos que esperan el formato instalado, notas de versión, omisión y recordatorio. La descarga requiere una acción explícita.
 
+- Añadir dispositivo amplía la detección de periféricos Bluetooth, USB y con receptores inalámbricos. Las tarjetas indican la conexión y la fuente de lectura, agrupan interfaces cuando el sistema confirma su identidad y permiten volver a mostrar periféricos ocultos.
+- Los accesorios detectados sin batería automática admiten seguimiento y registro manual. Una lectura automática reciente prevalece sobre el respaldo manual, salvo cuando se elige el modo manual permanente. La búsqueda sin resultados ofrece ayuda para varios tipos de conexión y permite volver a buscar.
+- Linux complementa las lecturas de UPower con detección pasiva de accesorios y receptores USB. La lectura automática depende del modelo, la conexión y el controlador. [Compatibilidad por fabricante y plataforma](docs/COMPATIBILIDAD.md)
+
 ### English · Cross-platform experience
 
 - Spanish, English or system language, with persistent preferences and localized panel, tray and native messages.
@@ -17,6 +21,10 @@
 - Versioned, transactional SQLite migrations. Data and storage shows disk usage and offers history-only or complete restoration of compatible settings.
 - History from seven days through all saved readings, with bounded charts and streaming CSV export. Restore warns if current retention may remove recovered readings and preserves local update consent.
 - Optional checks for official releases, with notices that wait for the installed format, release notes, skipping and reminders. Downloads require an explicit action.
+
+- Add device broadens discovery for Bluetooth accessories, USB peripherals and wireless receivers. Cards identify the connection and battery source, group interfaces when the system confirms their identity, and let users recover hidden devices.
+- Detected accessories without automatic battery readings can be tracked and updated manually. A recent automatic reading takes precedence over the manual fallback unless Always manual is selected. An empty search offers connection guidance and a retry action.
+- Linux complements UPower readings with passive discovery of USB peripherals and receivers. Automatic readings depend on the model, connection and system driver. [Compatibility by manufacturer and platform](docs/COMPATIBILIDAD.md)
 
 ## 1.0.0
 

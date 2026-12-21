@@ -48,6 +48,10 @@ En Linux, UPower sigue proporcionando las lecturas de batería que el sistema re
 
 La conexión física y la fuente de lectura se presentan por separado. Windows relaciona interfaces HID y Bluetooth por contenedor y dirección cuando el vínculo es inequívoco. Linux relaciona una entrada HID con UPower cuando la ruta nativa identifica ese mismo nodo. XInput solo proporciona un número de ranura. Los resultados de identidad incierta conservan entradas separadas, junto con los identificadores y los historiales anteriores. Desactivar las consultas Bluetooth mantiene activas las fuentes USB y XInput. Se conservan los intervalos independientes de 30 segundos.
 
+Una lectura automática vigente, incluido el 0 %, prevalece sobre el respaldo manual del mismo identificador. Una vez detectada una fuente automática, perder la conexión muestra el estado sin lectura y conserva el último valor manual por separado. Se puede elegir **Solo automática** o **Siempre manual** en la tarjeta. Historial y autonomía utilizan observaciones de hardware. El indicador flotante muestra lecturas automáticas actuales de los dispositivos que las tienen seleccionadas.
+
+En Windows se confirmó la detección de un receptor G733 físico con Bluetooth desactivado en Radar, sin respuesta de batería en esa sesión. En Linux se probaron UPower y la identificación USB con datos de prueba. Sigue pendiente repetir el ciclo de batería del G733 físico, validar un mando XInput activo, una lectura BLE física y probar receptores USB con hardware Linux. Que un accesorio aparezca en la búsqueda confirma su detección, mientras que la lectura automática requiere una fuente de batería compatible.
+
 ### Cobertura por ecosistema y vías futuras
 
 | Ecosistema | Base disponible o vía documentada |

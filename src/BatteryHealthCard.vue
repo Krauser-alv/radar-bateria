@@ -100,7 +100,7 @@ const powerOptions=computed(()=>({
       </dl>
       <template v-else>
         <dl class="health-rows">
-          <div><dt>{{entry.manual?t('ui.carga_registrada'):t('ui.carga_actual')}}</dt><dd>{{entry.charge==='unknown'?t('ui.sin_lectura'):levelText(entry.charge)}}{{entry.charging?t('ui.cargando'):''}}</dd></div>
+          <div><dt>{{entry.manual?t('ui.carga_registrada'):t('ui.carga_actual')}}</dt><dd>{{entry.receiver_waiting?t('discover.receiver'):entry.charge==='unknown'?t('ui.sin_lectura'):levelText(entry.charge)}}{{entry.charging?t('ui.cargando'):''}}</dd></div>
           <div v-if="trends.estimated_total_minutes!=null && trends.observed_segment_minutes!=null"><dt>{{t('ui.tramo_observado_de_80_a_60')}}</dt><dd>{{duration(trends.observed_segment_minutes)}}</dd></div>
           <div v-if="trends.baseline_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_inicial'):t('ui.tramo_inicial')}}</dt><dd>{{duration(trends.baseline_minutes)}}</dd></div>
           <div v-if="trends.recent_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_reciente'):t('ui.tramo_reciente')}}</dt><dd>{{duration(trends.recent_minutes)}}</dd></div>

@@ -59,8 +59,11 @@ fn model() -> Model {
         discovery_in_flight: false,
         search_input_completed: 0,
         discovery_extra: Vec::new(),
+        #[cfg(not(feature = "custom-protocol"))]
         discovery_review: false,
-        discovery_empty: false,
+        #[cfg(not(feature = "custom-protocol"))]
+        discovery_scene: crate::review::DiscoveryScene::Mixed,
+        automatic_seen_pending: false,
         inventory: Vec::new(),
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
@@ -294,6 +297,80 @@ fn sixty_independent_device_cycles_keep_catalog_and_history_consistent() {
     assert_eq!(db.known_devices().unwrap().len(), 2);
     assert_eq!(db.view(Some(HEADSET), 0).unwrap().points.len(), 60);
     assert_eq!(db.view(Some(MOUSE), 0).unwrap().points.len(), 60);
+}
+
+#[test]
+fn source_recovery_of_hidden_device_preserves_history_preferences_and_overlay_identity() {
+    let mut m = model();
+    m.db_preferences = true;
+    m.settings.manual_devices.insert(
+        HEADSET.into(),
+        domain::ManualDevice {
+            name: "Saved".into(),
+            category: "headset".into(),
+            percent: 20,
+            at: START - 60,
+            mode: domain::BatteryMode::Fallback,
+            automatic_seen: false,
+        },
+    );
+    m.settings.devices.insert(
+        HEADSET.into(),
+        domain::DeviceOptions {
+            alias: "Personal headset".into(),
+            hidden: true,
+            ..domain::DeviceOptions::default()
+        },
+    );
+    assert_eq!(
+        m.resolved_readings(START)[HEADSET].level,
+        Level::Percent(20)
+    );
+    let before = m.settings.clone();
+    assert!(apply(
+        &mut m,
+        vec![reading(HEADSET, Level::Percent(78), START)],
+        START
+    )
+    .is_empty());
+    let effective = m.resolved_readings(START);
+    assert_eq!(effective.len(), 1);
+    assert_eq!(effective[HEADSET].level, Level::Percent(78));
+    assert!(
+        m.history
+            .as_ref()
+            .unwrap()
+            .load_preferences()
+            .unwrap()
+            .unwrap()
+            .manual_devices[HEADSET]
+            .automatic_seen
+    );
+
+    // A draft opened before recovery can edit preferences without losing the hardware observation.
+    let mut draft = before;
+    draft.devices.get_mut(HEADSET).unwrap().hidden = false;
+    m.persist(draft).unwrap();
+    let rows = m.rows_at(0, START);
+    assert_eq!(rows[0].id, HEADSET);
+    assert_eq!(rows[0].name, "Personal headset");
+    assert_eq!(rows[0].level, Level::Percent(78));
+    assert!(apply(&mut m, vec![], START + 1).is_empty());
+    assert!(!m.resolved_readings(START + 1).contains_key(HEADSET));
+    let db = m.history.as_ref().unwrap();
+    assert_eq!(db.view(Some(HEADSET), 0).unwrap().points[0].level, 78);
+    m.settings = db.load_preferences().unwrap().unwrap();
+    assert_eq!(m.settings.manual_devices[HEADSET].percent, 20);
+    assert!(!m.resolved_readings(START + 1).contains_key(HEADSET));
+    assert_eq!(
+        apply(
+            &mut m,
+            vec![reading(HEADSET, Level::Percent(0), START + 30)],
+            START + 30
+        ),
+        ids(&[HEADSET])
+    );
+    assert_eq!(m.rows_at(0, START + 30)[0].level, Level::Percent(0));
 }
 
 #[test]

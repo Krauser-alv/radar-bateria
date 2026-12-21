@@ -70,6 +70,7 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
   </section>
   <details class="card setup-card" v-if="!running">
     <summary>{{t('ui.anadir_una_lectura_manual')}}</summary>
+    <p>{{t('battery.manual_fallback_hint')}}</p>
     <form @submit.prevent="emit('save',Number(manual))">
       <label class="field">{{t('ui.nivel_de_bateria')}}<input v-model="manual" type="number" min="0" max="100" required/></label>
       <button type="submit" class="primary">{{t('ui.anadir')}}</button>

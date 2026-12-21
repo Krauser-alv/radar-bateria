@@ -79,7 +79,23 @@ fn catalog(english: bool) -> &'static Catalog {
     } else {
         (&ES, include_str!("../../src/locales/es.json"))
     };
-    slot.get_or_init(|| serde_json::from_str(json).expect("built-in translation catalog"))
+    slot.get_or_init(|| {
+        let catalog: Catalog = serde_json::from_str(json).expect("built-in translation catalog");
+        #[cfg(not(feature = "custom-protocol"))]
+        let catalog = {
+            let mut catalog = catalog;
+            let review = if english {
+                include_str!("../../src/locales/en.review.json")
+            } else {
+                include_str!("../../src/locales/es.review.json")
+            };
+            catalog.extend(
+                serde_json::from_str::<Catalog>(review).expect("review translation catalog"),
+            );
+            catalog
+        };
+        catalog
+    })
 }
 
 pub fn translate(key: &'static str, english: bool) -> &'static str {

@@ -163,9 +163,12 @@ struct Model {
     discovery_requested: bool,
     discovery_in_flight: bool,
     search_input_completed: u64,
+    automatic_seen_pending: bool,
     discovery_extra: Vec<device_catalog::Candidate>,
+    #[cfg(not(feature = "custom-protocol"))]
     discovery_review: bool,
-    discovery_empty: bool,
+    #[cfg(not(feature = "custom-protocol"))]
+    discovery_scene: review::DiscoveryScene,
     inventory: Vec<headsets::DiscoveredHid>,
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
@@ -214,6 +217,37 @@ impl Model {
     fn readings(&self) -> Vec<Device> {
         devices::merge(self.pads.clone(), &self.other)
     }
+    fn resolved_readings(&self, at: u64) -> BTreeMap<String, Device> {
+        let mut raw: BTreeMap<_, _> = self
+            .readings()
+            .into_iter()
+            .map(|d| (d.id.clone(), d))
+            .collect();
+        let mut resolved = BTreeMap::new();
+        for id in self.settings.manual_devices.keys() {
+            if let Some(device) = self.settings.resolve_battery(id, raw.remove(id), at) {
+                resolved.insert(id.clone(), device);
+            }
+        }
+        resolved.extend(
+            raw.into_iter()
+                .filter(|(_, d)| d.at <= at && domain::recent(d, &self.settings, at)),
+        );
+        resolved
+    }
+
+    fn peripheral_catalog(&self) -> BTreeMap<String, KnownDevice> {
+        let mut catalog = self.known_devices.clone();
+        for (id, manual) in &self.settings.manual_devices {
+            catalog.entry(id.clone()).or_insert_with(|| KnownDevice {
+                id: id.clone(),
+                name: manual.name.clone(),
+                category: manual.category.clone(),
+            });
+        }
+        catalog
+    }
+
     fn internal_devices(&self, at: u64) -> impl Iterator<Item = Device> + '_ {
         self.internal_batteries
             .batteries
@@ -301,6 +335,22 @@ impl Model {
     fn apply_readings(&mut self, at: u64) {
         let readings = self.readings();
         self.remember_devices(&readings);
+        for device in &readings {
+            if device.level.valid() && device.at <= at && domain::recent(device, &self.settings, at)
+            {
+                if let Some(entry) = self.settings.manual_devices.get_mut(&device.id) {
+                    self.automatic_seen_pending |= !entry.automatic_seen;
+                    entry.automatic_seen = true;
+                }
+            }
+        }
+        // These observations belong to the engine and do not conflict with panel edits.
+        if self.automatic_seen_pending {
+            let settings = self.settings.clone();
+            if let Err(error) = self.save_settings(&settings) {
+                self.message = Some(error);
+            }
+        }
         if self.settings.history {
             let devices: Vec<_> = readings
                 .into_iter()
@@ -488,11 +538,11 @@ impl Model {
             self.notices.drain(..self.notices.len() - 8);
         }
     }
-    fn persist(&mut self, s: Settings) -> Result<(), String> {
+    fn save_settings(&mut self, s: &Settings) -> Result<(), String> {
         let file_error = if self.db_preferences {
             None
         } else {
-            storage::save(&self.dir, &s).err()
+            storage::save(&self.dir, s).err()
         };
         if self.db_preferences || file_error.is_some() {
             let db = self.history.as_ref().ok_or_else(|| {
@@ -500,11 +550,24 @@ impl Model {
                     .clone()
                     .unwrap_or_else(|| i18n::tr("native.settings_storage").into())
             })?;
-            db.save_preferences(&s).map_err(|e| {
+            db.save_preferences(s).map_err(|e| {
                 file_error.map_or_else(|| e.clone(), |file| format!("{file} SQLite: {e}"))
             })?;
             self.db_preferences = true;
         }
+        self.automatic_seen_pending = false;
+        Ok(())
+    }
+
+    fn persist(&mut self, mut s: Settings) -> Result<(), String> {
+        for (id, entry) in &mut s.manual_devices {
+            entry.automatic_seen |= self
+                .settings
+                .manual_devices
+                .get(id)
+                .is_some_and(|previous| previous.automatic_seen);
+        }
+        self.save_settings(&s)?;
         if let Some(db) = self.history.as_mut() {
             for (id, options) in &s.devices {
                 let previous = self
@@ -823,8 +886,10 @@ struct Snapshot {
     power_revision: u64,
     known_devices: Vec<KnownDevice>,
     discovery: Vec<device_catalog::Candidate>,
+    #[cfg(not(feature = "custom-protocol"))]
     discovery_review: bool,
-    discovery_empty: bool,
+    #[cfg(not(feature = "custom-protocol"))]
+    discovery_scene: review::DiscoveryScene,
     overlay_devices: Vec<String>,
     overlay_readable: Vec<String>,
     fullscreen: bool,
@@ -857,11 +922,7 @@ struct Diagnostic {
 fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot {
     let m = state.model.lock().unwrap();
     let time = now();
-    let mut devices: Vec<_> = m
-        .readings()
-        .into_iter()
-        .filter(|d| domain::recent(d, &m.settings, time))
-        .collect();
+    let devices: Vec<_> = m.resolved_readings(time).into_values().collect();
     let overlay_devices = devices
         .iter()
         .filter(|d| domain::overlay_candidate(d, &m.settings))
@@ -872,16 +933,6 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
         .filter(|d| domain::selectable(d, &m.settings, time))
         .map(|device| device.id.clone())
         .collect();
-    devices.extend(m.settings.manual_devices.iter().map(|(id, d)| Device {
-        id: id.clone(),
-        name: d.name.clone(),
-        category: d.category.clone(),
-        source: "manual".into(),
-        connection: "manual".into(),
-        level: domain::Level::Percent(d.percent),
-        charging: false,
-        at: d.at,
-    }));
     Snapshot {
         settings: m.settings.clone(),
         system_language: i18n::system_language(),
@@ -905,8 +956,8 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
             })
         }),
         known_devices: m
-            .known_devices
-            .values()
+            .peripheral_catalog()
+            .into_values()
             .filter(|device| {
                 if device.category == "internal" {
                     m.settings.shows_internal(&device.id)
@@ -914,7 +965,6 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
                     m.settings.tracks(&device.id)
                 }
             })
-            .cloned()
             .collect(),
         discovery: m
             .discovery_extra
@@ -929,8 +979,10 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
                     )
             })
             .collect(),
+        #[cfg(not(feature = "custom-protocol"))]
         discovery_review: m.discovery_review,
-        discovery_empty: m.discovery_empty,
+        #[cfg(not(feature = "custom-protocol"))]
+        discovery_scene: m.discovery_scene,
         overlay_devices,
         overlay_readable,
         fullscreen: m.fullscreen,
@@ -1136,6 +1188,8 @@ fn action(
     value: Option<String>,
 ) -> Result<(), String> {
     let app = window.app_handle();
+    #[cfg(feature = "custom-protocol")]
+    let _ = value;
     match kind.as_str() {
         "refresh" | "discover" => {
             let mut model = state.model.lock().unwrap();
@@ -1153,7 +1207,7 @@ fn action(
             if !model.discovery_review {
                 return Err(i18n::tr("native.unknown_action").into());
             }
-            model.discovery_empty = value.as_deref() == Some("empty");
+            review::select_discovery_scene(&mut model, value.as_deref().unwrap_or_default())?;
             model.queue_search(true);
             state.scan.store(true, Ordering::Relaxed);
             state.refresh.store(true, Ordering::Relaxed);
@@ -1955,8 +2009,11 @@ fn main() {
                 tauri::is_dev() && std::env::args().any(|arg| arg == "--health-review");
             let app_review = tauri::is_dev() && std::env::args().any(|arg| arg == "--app-review");
             let large_review = app_review && std::env::args().any(|arg| arg == "--review-large");
+            #[cfg(not(feature = "custom-protocol"))]
             let discovery_review =
                 app_review && std::env::args().any(|arg| arg == "--discovery-review");
+            #[cfg(feature = "custom-protocol")]
+            let discovery_review = false;
             let dir = if app_review {
                 std::env::current_exe()?.with_file_name(if discovery_review {
                     "Volt-1.2-discovery-review"
@@ -2041,8 +2098,13 @@ fn main() {
                 .into_iter()
                 .map(|device| (device.id.clone(), device))
                 .collect();
+            let mut automatic_seen_pending = false;
             if let Some(db) = &history {
                 for (id, name, _) in db.latest_devices().unwrap_or_default() {
+                    if let Some(manual) = settings.manual_devices.get_mut(&id) {
+                        automatic_seen_pending |= !manual.automatic_seen;
+                        manual.automatic_seen = true;
+                    }
                     if !settings.tracks(&id) || known_devices.contains_key(&id) {
                         continue;
                     }
@@ -2092,8 +2154,11 @@ fn main() {
                 discovery_in_flight: false,
                 search_input_completed: 0,
                 discovery_extra: Vec::new(),
+                #[cfg(not(feature = "custom-protocol"))]
                 discovery_review,
-                discovery_empty: false,
+                #[cfg(not(feature = "custom-protocol"))]
+                discovery_scene: review::DiscoveryScene::Mixed,
+                automatic_seen_pending,
                 inventory: Vec::new(),
                 layers: BTreeMap::new(),
                 history,

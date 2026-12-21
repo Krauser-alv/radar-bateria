@@ -1,0 +1,15 @@
+{
+  "discover.review_label": "Review scenario with simulated data",
+  "discover.review_mixed": "Sample peripherals and receivers",
+  "discover.review_empty": "No new devices",
+  "review.title": "Radar de Batería 1.2.0 (review)",
+  "ui.cerrar_prueba": "Close test",
+  "ui.probar_indicador": "Test indicator",
+  "ui.datos_de_ejemplo": "Sample data",
+  "ui.ejemplo": "Sample",
+  "discover.review_manual": "Manual fallback · 20%",
+  "discover.review_automatic": "Automatic reading · 78%",
+  "discover.review_zero": "Automatic reading · 0%",
+  "discover.review_receiver": "Receiver without a reading",
+  "discover.review_offline": "Disconnected device"
+}

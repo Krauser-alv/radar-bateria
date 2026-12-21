@@ -1,8 +1,8 @@
 use crate::{
     battery::{ChargeState, InternalReading, InternalScan, SystemCharge},
     changed,
-    domain::{Device, KnownDevice, Level, Settings},
-    now, tick, Shared,
+    domain::{BatteryMode, Device, KnownDevice, Level, ManualDevice, Settings},
+    now, tick, Model, Shared,
 };
 use std::{
     sync::atomic::Ordering,
@@ -11,6 +11,60 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 pub const OFFLINE: &str = "review:offline";
+const TRANSITION: &str = "review:source-transition";
+const TRANSITION_NAME: &str = "Review Battery Source";
+
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryScene {
+    Mixed,
+    Empty,
+    Manual,
+    Automatic,
+    Zero,
+    Receiver,
+    Offline,
+}
+
+pub fn select_discovery_scene(model: &mut Model, value: &str) -> Result<(), String> {
+    let scene = match value {
+        "mixed" => DiscoveryScene::Mixed,
+        "empty" => DiscoveryScene::Empty,
+        "manual" => DiscoveryScene::Manual,
+        "automatic" => DiscoveryScene::Automatic,
+        "zero" => DiscoveryScene::Zero,
+        "receiver" => DiscoveryScene::Receiver,
+        "offline" => DiscoveryScene::Offline,
+        _ => return Err(crate::i18n::tr("native.unknown_action").into()),
+    };
+    if scene == DiscoveryScene::Manual {
+        let mut settings = model.settings.clone();
+        configure_transition(&mut settings);
+        model.save_settings(&settings)?;
+        model.settings = settings;
+        model.revision += 1;
+        model.other.retain(|device| device.id != TRANSITION);
+    }
+    model.discovery_scene = scene;
+    Ok(())
+}
+
+fn configure_transition(settings: &mut Settings) {
+    settings.manual_devices.insert(
+        TRANSITION.into(),
+        ManualDevice {
+            name: TRANSITION_NAME.into(),
+            category: "headset".into(),
+            percent: 20,
+            at: now(),
+            mode: BatteryMode::Fallback,
+            automatic_seen: false,
+        },
+    );
+    if let Some(tracked) = settings.tracked.as_mut() {
+        tracked.insert(TRANSITION.into());
+    }
+}
 
 const DEVICES: [(&str, &str, &str, &str, Level); 4] = [
     (
@@ -58,6 +112,7 @@ pub fn configure(settings: &mut Settings, discovery: bool) {
                 .into(),
         );
         settings.language = crate::i18n::Preference::Es;
+        configure_transition(settings);
     }
     settings.show_internal_batteries = Some(true);
     settings.shortcut_enabled = false;
@@ -81,7 +136,10 @@ fn readings(at: u64) -> Vec<Device> {
         .collect()
 }
 
-fn discovery_devices(at: u64, empty: bool) -> (Vec<Device>, Vec<crate::device_catalog::Candidate>) {
+fn discovery_devices(
+    at: u64,
+    scene: DiscoveryScene,
+) -> (Vec<Device>, Vec<crate::device_catalog::Candidate>) {
     let reading =
         |id: &str, name: &str, category: &str, source: &str, connection: &str, level| Device {
             id: id.into(),
@@ -101,7 +159,23 @@ fn discovery_devices(at: u64, empty: bool) -> (Vec<Device>, Vec<crate::device_ca
         "bluetooth",
         Level::Percent(44),
     )];
-    if empty {
+    let level = match scene {
+        DiscoveryScene::Automatic => Some(Level::Percent(78)),
+        DiscoveryScene::Zero => Some(Level::Percent(0)),
+        DiscoveryScene::Receiver => Some(Level::Unknown),
+        _ => None,
+    };
+    if let Some(level) = level {
+        devices.push(reading(
+            TRANSITION,
+            TRANSITION_NAME,
+            "headset",
+            "logitech_g733",
+            "usb_receiver",
+            level,
+        ));
+    }
+    if scene != DiscoveryScene::Mixed {
         return (devices, Vec::new());
     }
     devices.extend([
@@ -259,7 +333,7 @@ pub fn start(app: &AppHandle) {
             let refresh = requested || Instant::now() >= due;
             if refresh {
                 if model.discovery_review {
-                    let (mut devices, candidates) = discovery_devices(at, model.discovery_empty);
+                    let (mut devices, candidates) = discovery_devices(at, model.discovery_scene);
                     if !model.settings.bluetooth {
                         devices.retain(|device| device.connection != "bluetooth");
                     }

@@ -272,6 +272,7 @@ pub struct Peripheral {
     pub charging: bool,
     pub stale: bool,
     pub manual: bool,
+    pub receiver_waiting: bool,
     pub metadata: Metadata,
     pub trends: trends::Summary,
     pub recommendations: Vec<&'static str>,
@@ -384,6 +385,7 @@ mod tests {
             charging: false,
             stale: false,
             manual: false,
+            receiver_waiting: false,
             metadata: Metadata {
                 power: PowerSource::Alkaline,
                 ..Default::default()
@@ -405,6 +407,7 @@ mod tests {
             charging: false,
             stale: false,
             manual: false,
+            receiver_waiting: false,
             metadata: Metadata {
                 power: PowerSource::Alkaline,
                 ..Metadata::default()

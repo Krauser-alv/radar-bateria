@@ -36,15 +36,12 @@ let cardHistoryRequest=0, cardHistoryPending=false, cardHistoryQueued=false, mou
 const defaultOptions={alias:'',icon:'',threshold:null,hidden:false}
 const secondsNow=()=>Date.now()/1000
 const profile=computed(()=>settings.value.profiles.find(p=>p.id===settings.value.active) ?? settings.value.profiles[0])
-const receiverOnly=device=>device.source==='logitech_g733' && device.level==='unknown'
 const tracked=id=>settings.value.tracked===null || settings.value.tracked.includes(id)
 const shownDevices=computed(()=>{
   const score=d=>d.level?.percent ?? [5,35,65,100][d.level?.tier] ?? 101
   const rank=new Map(settings.value.device_order.map((id,index)=>[id,index]))
   const devices=new Map((snapshot.value.known_devices??[]).map(d=>[d.id,{...d,level:'unknown',offline:true}]))
-  for(const device of snapshot.value.devices){
-    devices.set(device.id,receiverOnly(device)?{...device,offline:true}:device)
-  }
+  for(const device of snapshot.value.devices) devices.set(device.id,device)
   for(const device of snapshot.value.internal_devices??[]) devices.set(device.id,device)
   return [...devices.values()].filter(d=>(d.category==='internal' || tracked(d.id)) && !settings.value.devices[d.id]?.hidden).sort((a,b)=>settings.value.manual_order
     ? (rank.get(a.id)??256)-(rank.get(b.id)??256) : Number(!!a.offline)-Number(!!b.offline) || score(a)-score(b))
@@ -52,8 +49,10 @@ const shownDevices=computed(()=>{
 const visibleReadings=computed(()=>page.value==='devices' && panelVisible.value
   ? shownDevices.value.filter(device=>!device.offline && !device.charging && device.source!=='manual')
   : [])
+const healthReadings=computed(()=>JSON.stringify(snapshot.value.devices.filter(d=>tracked(d.id) && !prefs(d.id).hidden)
+  .map(d=>[d.id,d.source,d.connection,d.level,d.charging])))
 const showCardHistory=computed(()=>native && ready.value && panelVisible.value && page.value==='devices' &&
-  settings.value.history && shownDevices.value.some(device=>device.source!=='manual'))
+  settings.value.history && shownDevices.value.length>0)
 const selectableDevices=computed(()=>{
   const ids=new Set(snapshot.value.overlay_devices)
   return snapshot.value.devices.filter(d=>ids.has(d.id) && !prefs(d.id).hidden)
@@ -80,7 +79,7 @@ async function sync(){
   const searchCompleted=result.search_completed>snapshot.value.search_completed
   const cardsWereVisible=showCardHistory.value
   snapshot.value=result
-  if(initialSnapshot && result.discovery_review){
+  if(import.meta.env.DEV && initialSnapshot && result.discovery_review){
     page.value='discover'
   }else if(initialSnapshot && result.health_review){
     page.value='health'
@@ -263,14 +262,15 @@ async function addDevice(device,configuration=null){
   settings.value.tracked=selected(settings.value.tracked,device.id,true)
   deviceOption(device.id,'hidden',false)
   if(typeof configuration==='number'){
-    settings.value.manual_devices[device.id]={name:device.name,category:device.category,percent:configuration,at:Math.floor(secondsNow())}
+    const previous=settings.value.manual_devices[device.id]
+    settings.value.manual_devices[device.id]={...previous,name:device.name,category:device.category,percent:configuration,at:Math.floor(secondsNow())}
   } else if(configuration){
     settings.value.calibrated_devices[device.id]={name:device.name,category:device.category,...configuration}
   }
   if(await save()) {
     if(!native && typeof configuration==='number'){
       const manual={...settings.value.manual_devices[device.id],id:device.id,source:'manual',level:{percent:configuration}}
-      snapshot.value={...snapshot.value,devices:[...snapshot.value.devices,manual]}
+      snapshot.value={...snapshot.value,devices:[...snapshot.value.devices.filter(d=>d.id!==device.id),manual]}
     }
     page.value='devices'
     if(configuration && typeof configuration==='object') void search()
@@ -279,9 +279,16 @@ async function addDevice(device,configuration=null){
 function changeManual(device,event){
   const saved=settings.value.manual_devices[device.id]
   if(!saved) return
-  saved.percent=Math.min(100,Math.max(0,Math.round(Number(event.target.value)||0)))
-  event.target.value=saved.percent
+  const level=event.target.valueAsNumber
+  if(!Number.isInteger(level) || level<0 || level>100){event.target.value=saved.percent;return}
+  saved.percent=level
   saved.at=Math.floor(secondsNow())
+}
+async function changeBatteryMode(id,mode){
+  const saved=settings.value.manual_devices[id]
+  if(!saved) return
+  saved.mode=mode
+  if(await save() && mode!=='manual' && !snapshot.value.devices.some(d=>d.id===id && d.source!=='manual')) void search()
 }
 async function checkDevice(){diagnostic.value=true;await search()}
 </script>
@@ -315,7 +322,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
       <DevicesView v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"
-        @open-history="openHistory" @open-health="openHealth" @manual-level="changeManual"/>
+        @open-history="openHistory" @open-health="openHealth" @manual-level="changeManual" @battery-mode="changeBatteryMode"/>
 
       <template v-else-if="page==='discover'">
         <template v-if="setup">
@@ -327,11 +334,11 @@ async function checkDevice(){diagnostic.value=true;await search()}
         </template>
         <DiscoverDevices v-else :snapshot="snapshot" :settings="settings" :ready="ready" :native="native"
           :searched="discoveryStarted" :searching="searching" @search="search(true)" @add="addDevice"
-          @review="beginSetup" @history="openHistory" @bluetooth="action('bluetooth_settings')" @scenario="action('review_discovery',$event)" />
+          @review="beginSetup" @history="openHistory" @bluetooth="action('bluetooth_settings')" @error="report" />
       </template>
 
       <BatteryHealthView v-else-if="page==='health'" :native="native" :visible="panelVisible && ready"
-        :device="healthDevice" :prefs="prefs" :revision="snapshot.revision" :power-revision="snapshot.power_revision"
+        :device="healthDevice" :prefs="prefs" :revision="snapshot.revision" :power-revision="snapshot.power_revision" :readings="healthReadings"
         @option="deviceOption"/>
 
       <template v-else-if="page==='history'">

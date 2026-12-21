@@ -1,5 +1,6 @@
 <script setup>
 import {computed} from 'vue'
+import {invoke} from '@tauri-apps/api/core'
 import {Bluetooth, Radar, RefreshCw} from 'lucide-vue-next'
 import DeviceIcon from './DeviceIcon.vue'
 import {t} from './i18n.js'
@@ -7,8 +8,15 @@ import {levelText} from './model.js'
 import {discoveryGroups} from './discovery.js'
 
 const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean})
-defineEmits(['search','add','review','history','bluetooth','scenario'])
-const reviewMode=import.meta.env.DEV
+const emit=defineEmits(['search','add','review','history','bluetooth','error'])
+const scenario=computed(()=>import.meta.env.DEV && props.snapshot.discovery_review ? {
+  label:t('discover.review_label'),value:props.snapshot.discovery_scene,
+  options:['mixed','empty','manual','automatic','zero','receiver','offline'].map(value=>[value,t('discover.review_'+value)]),
+  select:async value=>{
+    try{await invoke('action',{kind:'review_discovery',value})}
+    catch(error){emit('error',error)}
+  },
+} : null)
 const groups=computed(()=>discoveryGroups(props.snapshot,props.settings))
 const nextGroups=computed(()=>[
   ['compatible',groups.value.compatible],['other',groups.value.other],
@@ -52,10 +60,10 @@ function status(device){
     </button>
   </header>
   <section class="discover" :aria-label="t('ui.dispositivos_encontrados')" :aria-busy="searching">
-    <label v-if="reviewMode && snapshot.discovery_review" class="field discovery-review">
-      {{t('discover.review_label')}}
-      <select :value="snapshot.discovery_empty?'empty':'mixed'" :disabled="searching" @change="$emit('scenario',$event.target.value)">
-        <option value="mixed">{{t('discover.review_mixed')}}</option><option value="empty">{{t('discover.review_empty')}}</option>
+    <label v-if="scenario" class="field scenario-select">
+      {{scenario.label}}
+      <select :value="scenario.value" :disabled="searching" @change="scenario.select($event.target.value)">
+        <option v-for="[value,label] in scenario.options" :key="value" :value="value">{{label}}</option>
       </select>
     </label>
     <p v-if="searching" role="status" class="muted">{{t('discover.searching_detail')}}</p>

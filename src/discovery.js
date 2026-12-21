@@ -11,7 +11,8 @@ export function discoveryGroups(snapshot, settings) {
   for(const reading of snapshot.devices ?? []) {
     if(reading.category==='internal') continue
     const indexed=detected.get(reading.id)
-    detected.set(reading.id,{...indexed,...reading})
+    const connection=reading.connection==='manual' && indexed ? indexed.connection : reading.connection
+    detected.set(reading.id,{...indexed,...reading,connection})
   }
   // Only relations reported by the OS can identify two rows as one device.
   // Keep registered IDs so preferences and history stay with their original record.

@@ -582,11 +582,13 @@ impl History {
         }
         let present: BTreeSet<_> = devices
             .iter()
-            .filter(|d| d.level.valid() && d.source != "demo")
+            .filter(|d| d.level.valid() && !matches!(d.source.as_str(), "demo" | "manual"))
             .map(|d| d.id.as_str())
             .collect();
         self.active.retain(|id, _| present.contains(id.as_str()));
-        for d in devices.iter().filter(|d| present.contains(d.id.as_str())) {
+        for d in devices.iter().filter(|d| {
+            !matches!(d.source.as_str(), "demo" | "manual") && present.contains(d.id.as_str())
+        }) {
             let previous = self.active.get(&d.id);
             if previous.is_some_and(|a| a.sample.at >= d.at) {
                 continue;
@@ -1526,6 +1528,47 @@ mod tests {
         }
         drop(history);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn manual_backup_never_enters_hardware_history_even_alongside_hardware_of_same_id() {
+        let mut db = History::open(Path::new(":memory:")).unwrap();
+        let automatic = Device {
+            id: "receiver:1".into(),
+            name: "Receiver".into(),
+            category: "headset".into(),
+            source: "logitech_g733".into(),
+            connection: "usb_receiver".into(),
+            level: Level::Percent(78),
+            charging: false,
+            at: 200,
+        };
+        let manual = Device {
+            source: "manual".into(),
+            level: Level::Percent(20),
+            at: 100,
+            ..automatic.clone()
+        };
+        db.record(&[manual.clone()], 100, 0).unwrap();
+        db.record(&[manual, automatic.clone()], 200, 0).unwrap();
+        db.record(
+            &[Device {
+                level: Level::Percent(0),
+                at: 230,
+                ..automatic
+            }],
+            230,
+            0,
+        )
+        .unwrap();
+        let history = db.view(Some("receiver:1"), 0).unwrap();
+        assert_eq!(history.points.len(), 2);
+        assert!(history
+            .points
+            .iter()
+            .all(|point| point.source == "logitech_g733"));
+        let levels: BTreeSet<_> = history.points.iter().map(|point| point.level).collect();
+        assert_eq!(levels, BTreeSet::from([0, 78]));
     }
 
     #[test]

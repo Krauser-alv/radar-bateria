@@ -3,22 +3,27 @@ import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
 import es from '../src/locales/es.json' with {type:'json'}
 import en from '../src/locales/en.json' with {type:'json'}
+import reviewEs from '../src/locales/es.review.json' with {type:'json'}
+import reviewEn from '../src/locales/en.review.json' with {type:'json'}
 import {language,regionalLocale,setLanguage,supportedLanguage,t,plural} from '../src/i18n.js'
 import {csv,defaults,levelText} from '../src/model.js'
 
 test('catalogs have matching keys, non-empty translations and identical parameters',()=>{
-  assert.deepEqual(Object.keys(es).sort(),Object.keys(en).sort())
-  for(const key of Object.keys(es)){
-    assert.ok(es[key].trim(),key)
-    assert.ok(en[key].trim(),key)
-    const parameters=value=>[...value.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort()
-    assert.deepEqual(parameters(es[key]),parameters(en[key]),key)
+  for(const [spanish,english] of [[es,en],[reviewEs,reviewEn]]){
+    assert.deepEqual(Object.keys(spanish).sort(),Object.keys(english).sort())
+    for(const key of Object.keys(spanish)){
+      assert.ok(spanish[key].trim(),key)
+      assert.ok(english[key].trim(),key)
+      const parameters=value=>[...value.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort()
+      assert.deepEqual(parameters(spanish[key]),parameters(english[key]),key)
+    }
   }
+  for(const key of Object.keys(reviewEs)) assert.ok(!Object.hasOwn(es,key),key)
   for(const entry of readdirSync(new URL('../src/',import.meta.url))){
     if(!/\.(vue|js)$/.test(entry))continue
     const content=readFileSync(new URL('../src/'+entry,import.meta.url),'utf8')
     for(const match of content.matchAll(/\bt\('([^']+)'\)/g)){
-      assert.ok(Object.hasOwn(es,match[1]),entry+': '+match[1])
+      assert.ok(Object.hasOwn(es,match[1]) || Object.hasOwn(reviewEs,match[1]),entry+': '+match[1])
     }
   }
 })

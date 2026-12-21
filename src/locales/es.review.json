@@ -1,0 +1,15 @@
+{
+  "discover.review_label": "Escenario de revisión con datos ficticios",
+  "discover.review_mixed": "Periféricos y receptores de ejemplo",
+  "discover.review_empty": "Sin dispositivos nuevos",
+  "review.title": "Radar de Batería 1.2.0 (pruebas)",
+  "ui.cerrar_prueba": "Cerrar prueba",
+  "ui.probar_indicador": "Probar indicador",
+  "ui.datos_de_ejemplo": "Datos de ejemplo",
+  "ui.ejemplo": "Ejemplo",
+  "discover.review_manual": "Lectura manual de respaldo · 20 %",
+  "discover.review_automatic": "Lectura automática · 78 %",
+  "discover.review_zero": "Lectura automática · 0 %",
+  "discover.review_receiver": "Receptor sin lectura",
+  "discover.review_offline": "Dispositivo desconectado"
+}

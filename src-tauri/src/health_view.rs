@@ -1,6 +1,6 @@
 use crate::{
     battery::{trends, InternalHealth, Metadata, Peripheral, PowerSource},
-    domain::{self, Device, Level},
+    domain::{Device, Level},
     history::History,
     Shared,
 };
@@ -151,23 +151,9 @@ fn read(app: &AppHandle) -> Result<View, String> {
                 reading.health(now, model.settings.poll_devices_secs + 45, metadata)
             })
             .collect();
-        let readings: BTreeMap<_, _> = model
-            .readings()
-            .into_iter()
-            .map(|d| (d.id.clone(), d))
-            .collect();
+        let mut readings = model.resolved_readings(now);
         let mut devices = BTreeMap::new();
-        let mut known = model.known_devices.clone();
-        known.extend(model.settings.manual_devices.iter().map(|(id, manual)| {
-            (
-                id.clone(),
-                domain::KnownDevice {
-                    id: id.clone(),
-                    name: manual.name.clone(),
-                    category: manual.category.clone(),
-                },
-            )
-        }));
+        let known = model.peripheral_catalog();
         let peers: Vec<_> = known
             .values()
             .filter_map(|known| {
@@ -186,10 +172,11 @@ fn read(app: &AppHandle) -> Result<View, String> {
                     .map(|option| &option.alias)
                     .unwrap_or(&known.name)
                     .clone();
-                let reading = readings.get(&known.id);
-                let manual = model.settings.manual_devices.get(&known.id);
-                let current = reading.filter(|device| domain::recent(device, &model.settings, now));
-                if manual.is_none() {
+                let current = readings.remove(&known.id);
+                let manual = current
+                    .as_ref()
+                    .is_some_and(|device| device.source == "manual");
+                if !manual {
                     devices.insert(
                         known.id.clone(),
                         Version {
@@ -206,20 +193,22 @@ fn read(app: &AppHandle) -> Result<View, String> {
                     id: known.id.clone(),
                     name,
                     category: known.category.clone(),
-                    charge: manual
-                        .map(|value| Level::Percent(value.percent))
-                        .or_else(|| current.map(|device| device.level.clone()))
-                        .unwrap_or(Level::Unknown),
-                    charging: current.is_some_and(|device| device.charging),
-                    stale: manual.is_none()
-                        && (current.is_none()
-                            || current.is_some_and(|d| d.level == Level::Unknown)),
-                    manual: manual.is_some(),
+                    charge: current
+                        .as_ref()
+                        .map_or(Level::Unknown, |device| device.level.clone()),
+                    charging: current.as_ref().is_some_and(|device| device.charging),
+                    stale: current
+                        .as_ref()
+                        .is_none_or(|device| device.level == Level::Unknown),
+                    manual,
+                    receiver_waiting: current.as_ref().is_some_and(|device| {
+                        device.level == Level::Unknown && device.connection == "usb_receiver"
+                    }),
                     metadata,
                     trends: trends::Summary::default(),
                     recommendations: Vec::new(),
                 };
-                Some((peer, current.cloned()))
+                Some((peer, current.filter(|_| !manual)))
             })
             .collect();
         let query = Query {

@@ -46,6 +46,19 @@ test('receiver presence, suspected sleep, unknown and manual capability are dist
   assert.equal(discoveryGroups(snapshot,settings()).compatible[0].id,'rx')
 })
 
+test('discovery respects the resolved reading and keeps detected transport for a manual entry',()=>{
+  const hardware=row('usb:1','hid','usb')
+  const saved=row(hardware.id,'manual','manual',{percent:20})
+  const resolve=reading=>discoveryGroups({devices:[reading],discovery:[hardware]},settings([hardware.id])).registered
+  const [fallback]=resolve(saved)
+  assert.equal(fallback.connection,'usb')
+  assert.equal(fallback.source,'manual')
+  const actual=resolve({...hardware,source:'windows_hid',level:{percent:0}})
+  assert.equal(actual.length,1)
+  assert.deepEqual(actual[0].level,{percent:0})
+  assert.equal(actual[0].source,'windows_hid')
+})
+
 test('hidden devices can return and registered devices do not count as new',()=>{
   const mouse=row('usb:1','windows_hid','usb',{percent:71})
   const snapshot={devices:[mouse],known_devices:[mouse]}

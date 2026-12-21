@@ -3,7 +3,7 @@ import {t} from './i18n.js'
 export const appName = 'Radar de Batería'
 export const labels = computed(()=>[t('ui.critica'), t('ui.baja'), t('ui.media'), t('ui.completa')])
 export const kinds = computed(()=>({ controller:t('ui.mando'), mouse:t('ui.mouse'), keyboard:t('ui.teclado'), headset:t('ui.audifonos'), other:t('ui.otro') }))
-export const sources = computed(()=>({ xinput:'XInput', upower:'UPower', bluetooth_windows:t('ui.bluetooth_de_windows'), ble:'BLE Battery Service', windows_hid:t('ui.mando_hid_de_windows'), logitech_g733:t('ui.receptor_usb_logitech'), manual:t('ui.lectura_manual'), calibrated_hid:t('ui.hid_calibrado'), demo:t('ui.ejemplo') }))
+export const sources = computed(()=>({ xinput:'XInput', upower:'UPower', bluetooth_windows:t('ui.bluetooth_de_windows'), ble:'BLE Battery Service', windows_hid:t('ui.mando_hid_de_windows'), logitech_g733:t('ui.receptor_usb_logitech'), manual:t('ui.lectura_manual'), calibrated_hid:t('ui.hid_calibrado'), ...(import.meta.env && import.meta.env.DEV ? {demo:t('ui.ejemplo')} : {}) }))
 export const themeModes = ['system','light','dark','custom','contrast']
 export const clone = value => JSON.parse(JSON.stringify(value))
 export const defaultTheme = {

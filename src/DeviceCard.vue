@@ -8,9 +8,9 @@ import {displayName,labels,levelText,tone} from './model.js'
 const props=defineProps({
   device:Object,options:Object,readingAge:String,chart:Object,historyUnavailable:String,
   historyEnabled:Boolean,manualOrder:Boolean,notifyStale:Boolean,canConfigure:Boolean,
-  canMoveUp:Boolean,canMoveDown:Boolean,
+  canMoveUp:Boolean,canMoveDown:Boolean,manualReading:Object,
 })
-defineEmits(['option','open-history','open-health','manual-level','move','threshold'])
+defineEmits(['option','open-history','open-health','manual-level','battery-mode','move','threshold'])
 
 const name=computed(()=>displayName(props.device,props.options))
 const chargeWidth=computed(()=>{
@@ -53,7 +53,10 @@ function duration(minutes){
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
         </span>
-        <small>{{device.charging?t('ui.cargando_2'):device.source==='manual'?t('ui.lectura_manual'):device.source==='internal' && device.level==='unknown'?t('ui.sin_lectura_reciente'):readingAge}}</small>
+        <small v-if="device.charging">{{t('ui.cargando_2')}}</small>
+        <small v-else-if="device.source==='manual'">{{t('ui.lectura_manual')}}</small>
+        <small v-else-if="device.level==='unknown'">{{device.connection==='usb_receiver'?t('discover.receiver'):t('ui.sin_lectura_reciente')}}</small>
+        <small v-else>{{readingAge}}</small>
       </div>
       <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeWidth+'%'}"></span></div>
       <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
@@ -64,7 +67,7 @@ function duration(minutes){
     </summary>
     <div class="device-settings">
       <label class="field">{{t('ui.nombre_personalizado')}}<input maxlength="80" :value="options.alias" :placeholder="device.name" @change="$emit('option','alias',$event.target.value.trim())"/></label>
-      <div class="device-actions" v-if="device.source!=='manual'">
+      <div class="device-actions" v-if="device.source!=='manual' || !historyUnavailable">
         <button type="button" class="device-action-button card-history-button" :disabled="Boolean(historyUnavailable)"
           :aria-describedby="historyUnavailable?'history-unavailable-'+device.id:undefined" @click="$emit('open-history')">
           <HistoryIcon :size="15" aria-hidden="true"/> {{t('ui.ver_historial')}}
@@ -77,7 +80,18 @@ function duration(minutes){
         <ChevronRight class="card-history-arrow" :size="15" aria-hidden="true"/>
       </button>
       <svg v-if="sparkline" class="sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" :aria-label="t('ui.tendencia_reciente_de_bateria')"><polyline :points="sparkline"/></svg>
-      <label v-if="device.source==='manual'" class="field">{{t('ui.nivel_de_bateria')}}<input type="number" min="0" max="100" :value="device.level.percent" @change="$emit('manual-level',$event)"/></label>
+      <template v-if="manualReading">
+        <label class="field">{{t('battery.source')}}
+          <select :value="manualReading.mode ?? 'fallback'" @change="$emit('battery-mode',$event.target.value)">
+            <option value="fallback">{{t('battery.fallback')}}</option>
+            <option value="automatic">{{t('battery.automatic')}}</option>
+            <option value="manual">{{t('battery.manual')}}</option>
+          </select>
+        </label>
+        <label class="field">{{t('battery.manual_level')}}
+          <input type="number" min="0" max="100" :value="manualReading.percent" @change="$emit('manual-level',$event)"/>
+        </label>
+      </template>
       <div v-if="manualOrder" class="actions">
         <button class="button" :disabled="!canMoveUp" @click="$emit('move',-1)">{{t('ui.subir')}}</button>
         <button class="button" :disabled="!canMoveDown" @click="$emit('move',1)">{{t('ui.bajar')}}</button>

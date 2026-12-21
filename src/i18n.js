@@ -2,7 +2,12 @@ import {computed,ref} from 'vue'
 import es from './locales/es.json' with {type:'json'}
 import en from './locales/en.json' with {type:'json'}
 
-const catalogs={es,en}
+import reviewEs from './locales/es.review.json' with {type:'json'}
+import reviewEn from './locales/en.review.json' with {type:'json'}
+
+const catalogs=import.meta.env && import.meta.env.DEV
+  ? {es:{...es,...reviewEs},en:{...en,...reviewEn}}
+  : {es,en}
 export const language=ref('es')
 export const systemLanguage=ref('es')
 export const regionalLocale=computed(()=>language.value==='en'?'en-US':'es-MX')

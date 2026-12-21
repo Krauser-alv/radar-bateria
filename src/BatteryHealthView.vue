@@ -6,7 +6,7 @@ import {RefreshCw} from 'lucide-vue-next'
 import BatteryHealthCard from './BatteryHealthCard.vue'
 import './battery-health.css'
 
-const props=defineProps({native:Boolean,visible:Boolean,device:String,prefs:Function,revision:Number,powerRevision:Number})
+const props=defineProps({native:Boolean,visible:Boolean,device:String,prefs:Function,revision:Number,powerRevision:Number,readings:String})
 const emit=defineEmits(['option'])
 const view=shallowRef(null), loading=ref(false), error=ref('')
 let request=0, timer, queued=false
@@ -42,7 +42,7 @@ watch(()=>props.visible,(visible)=>{
     timer=setInterval(reload,60000)
   }
 },{immediate:true})
-watch([()=>props.revision,()=>props.powerRevision],()=>{void reload()})
+watch([()=>props.revision,()=>props.powerRevision,()=>props.readings],()=>{void reload()})
 onUnmounted(()=>{request++;clearInterval(timer)})
 </script>
 

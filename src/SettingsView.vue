@@ -18,8 +18,12 @@ const caps=computed(()=>props.snapshot.hud_capabilities ?? {floating:!linux.valu
 const placementKey=defineModel('placementKey',{type:String,required:true})
 const shortcutDraft=defineModel('shortcutDraft',{type:String,required:true})
 const name=device=>props.prefs(device.id).alias || device.name
-const showDemo=import.meta.env.DEV
-const previewRows=computed(()=>showDemo && props.snapshot.demo?samples(2):props.snapshot.rows)
+const demoControl=computed(()=>import.meta.env.DEV ? {
+  label:props.snapshot.demo?t('ui.cerrar_prueba'):t('ui.probar_indicador'),
+  description:props.snapshot.demo?t('ui.datos_de_ejemplo'):null,
+  toggle:()=>props.action('demo',props.snapshot.demo?'0':'2'),
+} : null)
+const previewRows=computed(()=>import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows)
 const lastCheck=computed(()=>props.snapshot.updates?.last_check?new Intl.DateTimeFormat(regionalLocale.value,{dateStyle:"medium",timeStyle:"short"}).format(props.snapshot.updates.last_check*1000):null)
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
 
@@ -71,11 +75,11 @@ function setNumber(object,key,event,min,max){
         <p v-if="linux && !caps.click_through" class="platform-note">{{t('hud.click_through_unavailable')}}</p>
         <div class="section-heading settings-row">
           <span class="minor-icon"><Monitor :size="18"/></span>
-          <div class="settings-label"><strong>{{t('ui.mostrar_dispositivos_conectados')}}</strong><small>{{showDemo && snapshot.demo?t('ui.datos_de_ejemplo'):t('ui.usa_el_modo_sin_bordes_al_jugar_indica_un_nivel_estimado')}}</small></div>
+          <div class="settings-label"><strong>{{t('ui.mostrar_dispositivos_conectados')}}</strong><small>{{demoControl?.description ?? t('ui.usa_el_modo_sin_bordes_al_jugar_indica_un_nivel_estimado')}}</small></div>
           <SwitchControl v-model="settings.enabled" :label="t('ui.mostrar_dispositivos_conectados')"/>
         </div>
         <div class="settings-row quick-actions">
-          <button v-if="showDemo" @click="action('demo',snapshot.demo?'0':'2')">{{snapshot.demo?t('ui.cerrar_prueba'):t('ui.probar_indicador')}}</button>
+          <button v-if="demoControl" @click="demoControl.toggle">{{demoControl.label}}</button>
           <button v-if="caps.drag" @click="action(snapshot.editing?'stop_edit':'edit')"><Move :size="15"/> {{snapshot.editing?t('ui.terminar_edicion'):t('ui.mover')}}</button>
         </div>
         <SettingRow :title="t('ui.estilo')">
