@@ -2,13 +2,33 @@
 
 # Radar de Batería
 
+[**Página oficial**](https://krauser-alv.github.io/radar-bateria/) · [English website](https://krauser-alv.github.io/radar-bateria/en/) · [Descargas / Downloads](https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.0)
+
 Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el indicador flotante puede seguir visible con el panel cerrado. En Linux, el panel lee las baterías que el sistema expone mediante UPower. Los ajustes y las lecturas se guardan localmente.
 
-![Panel Dispositivos en tema oscuro](docs/capturas/radar-oscuro.png)
+## Radar de Batería 1.2.0 · Capturas / Screenshots
 
-[Captura en tema claro](docs/capturas/radar-claro.png)
+| [Español](https://krauser-alv.github.io/radar-bateria/es/#explorar) | [English](https://krauser-alv.github.io/radar-bateria/en/#explorar) |
+| :---: | :---: |
+| **Dispositivos · Windows** | **Devices · Windows** |
+| [![Carga de cuatro periféricos en tema oscuro · Windows](website/public/images-1.2.0/windows-devices-dark.webp)](website/public/images-1.2.0/windows-devices-dark.webp) | [![Four peripheral battery levels in dark mode · Windows](website/public/images-1.2.0/en/windows-devices-dark.webp)](website/public/images-1.2.0/en/windows-devices-dark.webp) |
+| **Salud de batería · Linux** | **Battery health · Linux** |
+| [![Capacidad de las baterías internas y autonomía de los periféricos en tema claro · Linux](website/public/images-1.2.0/linux-health-light.webp)](website/public/images-1.2.0/linux-health-light.webp) | [![Internal battery capacity and peripheral battery life in light mode · Linux](website/public/images-1.2.0/en/linux-health-light.webp)](website/public/images-1.2.0/en/linux-health-light.webp) |
 
-[Página oficial y descargas](https://krauser-alv.github.io/radar-bateria/)
+<details>
+<summary>Historial y ajustes / History and settings</summary>
+
+| [Español](https://krauser-alv.github.io/radar-bateria/es/#explorar) | [English](https://krauser-alv.github.io/radar-bateria/en/#explorar) |
+| :---: | :---: |
+| **Historial · Windows** | **History · Windows** |
+| [![Sesiones de descarga de los audífonos · Windows](website/public/images-1.2.0/windows-history-light.webp)](website/public/images-1.2.0/windows-history-light.webp) | [![Wireless headset discharge sessions · Windows](website/public/images-1.2.0/en/windows-history-light.webp)](website/public/images-1.2.0/en/windows-history-light.webp) |
+| **Ajustes · Linux** | **Settings · Linux** |
+| [![Preferencias de apariencia y notificaciones · Linux](website/public/images-1.2.0/linux-settings-dark.webp)](website/public/images-1.2.0/linux-settings-dark.webp) | [![Appearance and notification preferences · Linux](website/public/images-1.2.0/en/linux-settings-dark.webp)](website/public/images-1.2.0/en/linux-settings-dark.webp) |
+
+</details>
+
+*Capturas con datos de ejemplo. Selecciona una imagen para ampliarla.*<br>
+*Screenshots use sample data. Select an image to enlarge it.*
 
 ## Instalación
 
