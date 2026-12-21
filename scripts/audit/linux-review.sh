@@ -75,6 +75,8 @@ if [ "$mode" = x11 ]; then
     return 1
   }
   drop_click 1
+  pixel() { import -window root -crop '1x1+105+90' txt:- | tail -n1; }
+  before="$(pixel)"
   start_app x11
   jq -e '.capabilities.session == "x11" and .capabilities.floating and .capabilities.positioning and .capabilities.click_through' "$output/x11.json"
   HUD="$(xdotool search --onlyvisible --name '^Floating indicator$' | head -n1)"
@@ -86,7 +88,10 @@ if [ "$mode" = x11 ]; then
   y="$(awk '/Absolute upper-left Y:/ {print $NF}' "$output/x11-window.txt")"
   test "$x" -eq 16
   test "$y" -eq 16
+  test "$(pixel)" != "$before"
   drop_click 2
+  sleep .2
+  test "$(pixel)" != "$before"
   stop_app
 elif [ "$mode" = sway ]; then
   export XDG_RUNTIME_DIR="$(mktemp -d)" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman GDK_BACKEND=wayland

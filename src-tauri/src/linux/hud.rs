@@ -198,7 +198,15 @@ struct Surface {
 
 impl Surface {
     fn new(app: &AppHandle, paint: Paint, capabilities: &HudCapabilities) -> Self {
-        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        // X11 window managers can intercept the input on their frame even when
+        // the client has an empty input shape. The non-interactive overlay has no frame.
+        let unframed =
+            !paint.compact && capabilities.session == "x11" && capabilities.click_through;
+        let window = gtk::Window::new(if unframed {
+            gtk::WindowType::Popup
+        } else {
+            gtk::WindowType::Toplevel
+        });
         window.set_title(crate::i18n::tr("ui.indicador_flotante"));
         window.set_widget_name("radar-native-indicator");
         window.set_resizable(false);
@@ -213,7 +221,7 @@ impl Surface {
             window.set_type_hint(gdk::WindowTypeHint::Utility);
             if capabilities.session == "x11" {
                 window.stick();
-                if capabilities.click_through {
+                if unframed {
                     window.input_shape_combine_region(Some(&cairo::Region::create()));
                 }
             }
