@@ -85,7 +85,7 @@ const powerOptions=computed(()=>({
         <span class="health-caption" v-else-if="trends.observed_segment_minutes!=null">{{trends.tier?t('ui.tramo_de_nivel_medio_a_critico'):t('ui.tramo_de_80_a_60')}}</span>
         <span class="health-caption" v-else>{{confidence[trends.confidence]}}</span>
         <span v-if="trends.change_percent!=null" class="health-caption"
-          :data-direction="trends.direction">{{direction[trends.direction]}} · {{trends.change_percent>0?'+':''}}{{number.value.format(trends.change_percent)}} %</span>
+          :data-direction="trends.direction">{{direction[trends.direction]}} · {{trends.change_percent>0?'+':''}}{{number.format(trends.change_percent)}} %</span>
       </template>
     </summary>
     <div v-if="opened" class="health-details">
@@ -95,7 +95,7 @@ const powerOptions=computed(()=>({
         <div><dt>{{t('ui.capacidad_de_diseno')}}</dt><dd>{{energy(entry.design_mwh)}}</dd></div>
         <div><dt>{{t('ui.capacidad_maxima_actual')}}</dt><dd>{{energy(entry.full_mwh)}}</dd></div>
         <div v-if="entry.wear!=null"><dt>{{t('ui.desgaste_estimado')}}</dt><dd>{{percent(entry.wear)}}</dd></div>
-        <div v-if="entry.cycles!=null"><dt>{{t('ui.ciclos_de_carga')}}</dt><dd>{{number.value.format(entry.cycles)}}</dd></div>
+        <div v-if="entry.cycles!=null"><dt>{{t('ui.ciclos_de_carga')}}</dt><dd>{{number.format(entry.cycles)}}</dd></div>
         <div v-if="entry.runtime_minutes!=null"><dt>{{t('ui.autonomia_al_ritmo_actual')}}</dt><dd>{{duration(entry.runtime_minutes)}}</dd></div>
       </dl>
       <template v-else>
@@ -104,9 +104,9 @@ const powerOptions=computed(()=>({
           <div v-if="trends.estimated_total_minutes!=null && trends.observed_segment_minutes!=null"><dt>{{t('ui.tramo_observado_de_80_a_60')}}</dt><dd>{{duration(trends.observed_segment_minutes)}}</dd></div>
           <div v-if="trends.baseline_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_inicial'):t('ui.tramo_inicial')}}</dt><dd>{{duration(trends.baseline_minutes)}}</dd></div>
           <div v-if="trends.recent_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_reciente'):t('ui.tramo_reciente')}}</dt><dd>{{duration(trends.recent_minutes)}}</dd></div>
-          <div v-if="trends.rate_per_hour!=null"><dt>{{t('ui.tasa_de_descarga_observada')}}</dt><dd>{{number.value.format(trends.rate_per_hour)}} {{t('ui.puntos_porcentuales_h')}}</dd></div>
+          <div v-if="trends.rate_per_hour!=null"><dt>{{t('ui.tasa_de_descarga_observada')}}</dt><dd>{{number.format(trends.rate_per_hour)}} {{t('ui.puntos_porcentuales_h')}}</dd></div>
           <div><dt>{{t('ui.descarga_observada_acumulada')}}</dt><dd>{{duration(Math.round(trends.observed_seconds/60))}}</dd></div>
-          <div><dt>{{t('ui.sesiones_comparables')}}</dt><dd>{{number.value.format(trends.valid_sessions)}}</dd></div>
+          <div><dt>{{t('ui.sesiones_comparables')}}</dt><dd>{{number.format(trends.valid_sessions)}}</dd></div>
           <div><dt>{{t('ui.confianza')}}</dt><dd>{{confidence[trends.confidence]}}</dd></div>
           <div v-if="trends.last_full"><dt>{{t('ui.ultima_carga_completa_detectada')}}</dt><dd>{{day(trends.last_full)}}</dd></div>
         </dl>
