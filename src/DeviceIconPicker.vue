@@ -1,12 +1,13 @@
 <script setup>
-import {nextTick,onUnmounted,ref,useId} from 'vue'
+import {t} from './i18n.js'
+import {computed,nextTick,onUnmounted,ref,useId} from 'vue'
 import DeviceIcon from './DeviceIcon.vue'
 import {kinds} from './model.js'
 
 defineProps({device:Object,name:String})
 const model=defineModel({type:String,default:''})
 const panelId=useId(),open=ref(false),trigger=ref(null),panel=ref(null)
-const options=[['','Según dispositivo'],...Object.entries(kinds)]
+const options=computed(()=>[['',t('ui.segun_dispositivo')],...Object.entries(kinds.value)])
 let events
 
 function place(){
@@ -71,11 +72,11 @@ onUnmounted(()=>events?.abort())
 
 <template>
   <span class="icon-picker" @focusout="leave" @keydown.esc="escape">
-    <button ref="trigger" type="button" class="device-icon icon-trigger" :aria-label="'Cambiar icono de '+name" title="Cambiar icono"
+    <button ref="trigger" type="button" class="device-icon icon-trigger" :aria-label="t('device.icon_for',{name})" :title="t('ui.cambiar_icono')"
       :aria-expanded="open" :aria-controls="open?panelId:undefined" @click.stop.prevent="toggle" @dragstart.stop.prevent>
       <DeviceIcon :row="{category:device.category,icon:model}" :size="15"/>
     </button>
-    <span v-if="open" :id="panelId" ref="panel" popover="manual" class="icon-options" role="group" aria-label="Iconos del dispositivo" @click.stop>
+    <span v-if="open" :id="panelId" ref="panel" popover="manual" class="icon-options" role="group" :aria-label="t('ui.iconos_del_dispositivo')" @click.stop>
       <button v-for="[icon,label] in options" :key="icon" type="button" :aria-pressed="model===icon" @click.stop.prevent="choose(icon)">
         <DeviceIcon :row="{category:device.category,icon}" :size="16"/> {{label}}
       </button>

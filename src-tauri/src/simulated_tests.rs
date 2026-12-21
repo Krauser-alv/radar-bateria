@@ -22,6 +22,7 @@ fn model() -> Model {
     Model {
         dir: PathBuf::new(),
         health_review: false,
+        app_review: false,
         settings,
         revision: 0,
         screens: vec![Screen {
@@ -32,6 +33,13 @@ fn model() -> Model {
             scale: 1.0,
             primary: true,
         }],
+        hud_capabilities: HudCapabilities {
+            floating: true,
+            fullscreen_detection: true,
+            drag: true,
+            ..HudCapabilities::default()
+        },
+        compact_open: false,
         pads: Vec::new(),
         other: Vec::new(),
         #[cfg(target_os = "linux")]
@@ -49,7 +57,6 @@ fn model() -> Model {
         search_completed: 0,
         discovery_requested: false,
         inventory: Vec::new(),
-        #[cfg(windows)]
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
         db_preferences: false,

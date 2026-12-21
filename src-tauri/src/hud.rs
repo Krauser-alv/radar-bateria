@@ -556,13 +556,18 @@ fn premultiply(rgb: u32, alpha: u32) -> u32 {
 
 fn level_text(level: &Level) -> String {
     match level {
-        Level::Tier(n) => ["Crítica", "Baja", "Media", "Completa"]
-            .get(*n as usize)
-            .unwrap_or(&"Sin lectura")
-            .to_string(),
+        Level::Tier(n) => [
+            crate::i18n::tr("ui.critica"),
+            crate::i18n::tr("ui.baja"),
+            crate::i18n::tr("ui.media"),
+            crate::i18n::tr("ui.completa"),
+        ]
+        .get(*n as usize)
+        .unwrap_or(&crate::i18n::tr("ui.sin_lectura"))
+        .to_string(),
         Level::Percent(n) => format!("{n} %"),
-        Level::Wired => "Por cable".into(),
-        Level::Unknown => "Sin lectura".into(),
+        Level::Wired => crate::i18n::tr("ui.por_cable").into(),
+        Level::Unknown => crate::i18n::tr("ui.sin_lectura").into(),
     }
 }
 

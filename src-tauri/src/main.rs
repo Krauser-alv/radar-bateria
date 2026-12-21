@@ -10,21 +10,21 @@ mod geometry;
 mod headsets;
 mod health_view;
 mod history;
-#[cfg(windows)]
+#[cfg_attr(target_os = "linux", path = "linux/hud.rs")]
 mod hud;
+mod i18n;
 #[cfg_attr(target_os = "linux", path = "linux/native.rs")]
 mod native;
 mod panel;
+#[cfg(not(feature = "custom-protocol"))]
+mod review;
 #[cfg(test)]
 mod simulated_tests;
 mod storage;
 
 use domain::{Axis, Device, KnownDevice, Placement, Profile, Settings};
-#[cfg(windows)]
-use geometry::Layout;
-#[cfg(any(windows, test))]
-use geometry::Rect;
 use geometry::Screen;
+use geometry::{Layout, Rect};
 use history::{History, HistoryView};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -62,7 +62,6 @@ struct Row {
     demo: bool,
 }
 #[derive(Clone, Debug)]
-#[cfg(windows)]
 struct Widget {
     key: String,
     rows: Vec<Row>,
@@ -72,7 +71,6 @@ struct Widget {
     opacity: u8,
 }
 #[derive(Clone, Debug)]
-#[cfg(windows)]
 struct Layer {
     scale: f64,
     widgets: Vec<Widget>,
@@ -80,6 +78,41 @@ struct Layer {
     style: u8,
     editing: bool,
 }
+#[derive(Clone, Debug, Default, Serialize)]
+struct HudCapabilities {
+    session: &'static str,
+    floating: bool,
+    transparency: bool,
+    click_through: bool,
+    positioning: bool,
+    multi_monitor: bool,
+    global_shortcut: bool,
+    fullscreen_detection: bool,
+    drag: bool,
+    compact: bool,
+    layer_shell: bool,
+}
+
+#[cfg(windows)]
+fn hud_capabilities() -> HudCapabilities {
+    HudCapabilities {
+        session: "win32",
+        floating: true,
+        transparency: true,
+        click_through: true,
+        positioning: true,
+        multi_monitor: true,
+        global_shortcut: true,
+        fullscreen_detection: true,
+        drag: true,
+        ..HudCapabilities::default()
+    }
+}
+#[cfg(target_os = "linux")]
+fn hud_capabilities() -> HudCapabilities {
+    hud::capabilities()
+}
+
 #[derive(Clone)]
 #[cfg(windows)]
 struct Drag {
@@ -94,12 +127,21 @@ struct LowBatteryAlert {
     level: domain::Level,
     preview: bool,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Notice {
+    key: &'static str,
+    name: String,
+}
+
 struct Model {
     dir: PathBuf,
     health_review: bool,
+    app_review: bool,
     settings: Settings,
     revision: u64,
     screens: Vec<Screen>,
+    hud_capabilities: HudCapabilities,
+    compact_open: bool,
     pads: Vec<Device>,
     other: Vec<Device>,
     #[cfg(target_os = "linux")]
@@ -117,12 +159,11 @@ struct Model {
     search_completed: u64,
     discovery_requested: bool,
     inventory: Vec<headsets::DiscoveredHid>,
-    #[cfg(windows)]
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
     db_preferences: bool,
     message: Option<String>,
-    notices: Vec<String>,
+    notices: Vec<Notice>,
     low_battery_alert: Option<(Instant, LowBatteryAlert)>,
     fullscreen: bool,
     last_charge: BTreeMap<String, bool>,
@@ -269,13 +310,19 @@ impl Model {
                 .map_or(&d.name, |v| &v.alias);
             if let Some(before) = self.last_charge.get(&d.id) {
                 if !before && d.charging && self.settings.notify_charging {
-                    notices.push(format!("En carga · {name}"));
+                    notices.push(Notice {
+                        key: "native.charge_started",
+                        name: name.clone(),
+                    });
                 } else if *before
                     && !d.charging
                     && d.level == domain::Level::Percent(100)
                     && self.settings.notify_charged
                 {
-                    notices.push(format!("Carga completa · {name}"));
+                    notices.push(Notice {
+                        key: "ui.carga_completa",
+                        name: name.clone(),
+                    });
                 }
             }
             charge.insert(d.id.clone(), d.charging);
@@ -286,7 +333,10 @@ impl Model {
                 self.low.contains(&d.id),
             ) {
                 if p.alerts && !self.low.contains(&d.id) {
-                    notices.push(format!("Batería baja · {name}"));
+                    notices.push(Notice {
+                        key: "ui.bateria_baja",
+                        name: name.clone(),
+                    });
                     low_alert = Some((name.clone(), d.level));
                 }
                 next.insert(d.id);
@@ -390,7 +440,10 @@ impl Model {
                 let name = prefs
                     .filter(|prefs| !prefs.alias.is_empty())
                     .map_or(name.as_str(), |prefs| &prefs.alias);
-                self.notices.push(format!("Lectura antigua · {name}"));
+                self.notices.push(Notice {
+                    key: "native.stale",
+                    name: name.to_owned(),
+                });
             }
             stale.insert(id);
         }
@@ -407,9 +460,9 @@ impl Model {
         };
         if self.db_preferences || file_error.is_some() {
             let db = self.history.as_ref().ok_or_else(|| {
-                file_error.clone().unwrap_or_else(|| {
-                    "El almacenamiento de preferencias no está disponible.".into()
-                })
+                file_error
+                    .clone()
+                    .unwrap_or_else(|| i18n::tr("native.settings_storage").into())
             })?;
             db.save_preferences(&s).map_err(|e| {
                 file_error.map_or_else(|| e.clone(), |file| format!("{file} SQLite: {e}"))
@@ -434,24 +487,30 @@ impl Model {
     }
 }
 
-#[cfg(windows)]
 fn build_layers(m: &Model) -> BTreeMap<String, Layer> {
     build_layers_at(m, now())
 }
 
-#[cfg(windows)]
 fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
     let p = m.profile();
-    let editing = m.edit.is_some();
-    if !editing
+    let compact = !m.hud_capabilities.floating && m.compact_open;
+    if !m.hud_capabilities.floating && !compact {
+        return BTreeMap::new();
+    }
+    let editing = m.edit.is_some() && m.hud_capabilities.drag;
+    if !compact
+        && !editing
         && m.demo == 0
-        && (!m.settings.enabled || (m.settings.overlay_game && !m.fullscreen))
+        && (!m.settings.enabled
+            || (m.hud_capabilities.fullscreen_detection
+                && m.settings.overlay_game
+                && !m.fullscreen))
     {
         return BTreeMap::new();
     }
     let mut groups: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     for row in m.rows_at(m.demo, at) {
-        let key = if p.detached.contains(&row.id) {
+        let key = if !compact && p.detached.contains(&row.id) {
             row.id.clone()
         } else {
             "group".into()
@@ -460,24 +519,25 @@ fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
     }
     if groups.is_empty() && editing {
         groups.insert("group".into(), m.rows_at(1, at));
+    } else if groups.is_empty() && compact {
+        groups.insert("group".into(), Vec::new());
     }
     let mut layers = BTreeMap::<String, Layer>::new();
     for (index, (key, mut rows)) in groups.into_iter().enumerate() {
-        let mut place = p.positions.get(&key).cloned().unwrap_or_else(|| {
+        let place = p.positions.get(&key).cloned().unwrap_or_else(|| {
             let mut fallback = p.positions.get("group").cloned().unwrap_or_default();
             if key != "group" {
                 fallback.y = Axis::Free(((index as f64) * 0.11 + 0.13) % 1.0);
             }
             fallback
         });
-        if let Some(d) = m
+        #[cfg(windows)]
+        let place = m
             .drag
             .as_ref()
             .filter(|d| d.key == key)
-            .and_then(|d| d.pending.as_ref())
-        {
-            place = d.clone();
-        }
+            .and_then(|d| d.pending.clone())
+            .unwrap_or(place);
         let Some(screen) = geometry::screen_for(&m.screens, &place.monitor) else {
             continue;
         };
@@ -529,17 +589,40 @@ fn draw(app: &AppHandle) {
             Some(format!("No se pudo dibujar el indicador: {error}"));
     }
 }
+#[cfg(target_os = "linux")]
+fn draw(app: &AppHandle) {
+    let state = app.state::<Shared>();
+    let (layers, capabilities, compact) = {
+        let mut model = state.model.lock().unwrap();
+        let layers = build_layers(&model);
+        model.layers = layers.clone();
+        (
+            layers,
+            model.hud_capabilities.clone(),
+            !model.hud_capabilities.floating && model.compact_open,
+        )
+    };
+    hud::sync(app, &layers, &capabilities, compact);
+    #[cfg(not(feature = "custom-protocol"))]
+    review::report_hud(app, hud::surface_count());
+}
+
+#[cfg(target_os = "linux")]
+pub fn close_compact_indicator(app: &AppHandle) {
+    app.state::<Shared>().model.lock().unwrap().compact_open = false;
+    changed(app);
+}
+
 fn changed(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        #[cfg(windows)]
         draw(&handle);
         let _ = handle.emit_to("main", "volt-change", ());
     });
 }
 fn app_title() -> &'static str {
     if tauri::is_dev() {
-        "Radar de Batería (pruebas)"
+        i18n::tr("review.title")
     } else {
         APP_NAME
     }
@@ -573,7 +656,7 @@ pub fn show_panel(app: &AppHandle) {
         let review_data = {
             let model = app.state::<Shared>();
             let model = model.model.lock().unwrap();
-            model.health_review.then(|| model.dir.join("webview"))
+            (model.health_review || model.app_review).then(|| model.dir.join("webview"))
         };
         let window = app
             .config()
@@ -581,7 +664,7 @@ pub fn show_panel(app: &AppHandle) {
             .windows
             .iter()
             .find(|config| config.label == "main")
-            .ok_or_else(|| "Falta la configuración del panel principal.".to_owned())
+            .ok_or_else(|| i18n::tr("native.panel_config").to_owned())
             .and_then(|config| {
                 WebviewWindowBuilder::from_config(&app, config).map_err(|e| e.to_string())
             })
@@ -664,7 +747,13 @@ pub fn screen_change(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let screens = native::screens(&handle);
-        handle.state::<Shared>().model.lock().unwrap().screens = screens;
+        let capabilities = hud_capabilities();
+        {
+            let state = handle.state::<Shared>();
+            let mut model = state.model.lock().unwrap();
+            model.screens = screens;
+            model.hud_capabilities = capabilities;
+        }
         changed(&handle);
     });
 }
@@ -678,6 +767,7 @@ fn edit(app: &AppHandle) {
 #[derive(Serialize)]
 struct Snapshot {
     settings: Settings,
+    system_language: &'static str,
     revision: u64,
     devices: Vec<Device>,
     internal_devices: Vec<Device>,
@@ -690,6 +780,8 @@ struct Snapshot {
     fullscreen: bool,
     rows: Vec<Row>,
     screens: Vec<Screen>,
+    hud_capabilities: HudCapabilities,
+    compact_open: bool,
     demo: usize,
     searching: bool,
     search_completed: u64,
@@ -698,6 +790,7 @@ struct Snapshot {
     notices: Vec<String>,
     low_battery_alert: Option<LowBatteryAlert>,
     health_review: bool,
+    app_review: bool,
     diagnostic: Diagnostic,
 }
 #[derive(Serialize)]
@@ -741,6 +834,7 @@ fn snapshot(state: State<Shared>) -> Snapshot {
     }));
     Snapshot {
         settings: m.settings.clone(),
+        system_language: i18n::system_language(),
         revision: m.revision,
         devices,
         internal_devices: m
@@ -777,26 +871,30 @@ fn snapshot(state: State<Shared>) -> Snapshot {
         fullscreen: m.fullscreen,
         rows: m.rows(0),
         screens: m.screens.clone(),
+        hud_capabilities: m.hud_capabilities.clone(),
+        compact_open: m.compact_open,
         demo: m.demo,
         searching: m.search_requested != m.search_completed,
         search_completed: m.search_completed,
         editing: m.edit.is_some(),
         message: m.message.clone(),
-        notices: m.notices.clone(),
+        notices: m
+            .notices
+            .iter()
+            .map(|notice| format!("{} · {}", i18n::tr(notice.key), notice.name))
+            .collect(),
         low_battery_alert: m
             .low_battery_alert
             .as_ref()
             .filter(|(started, _)| started.elapsed() < Duration::from_secs(8))
             .map(|(_, alert)| alert.clone()),
         health_review: m.health_review,
+        app_review: m.app_review,
         diagnostic: Diagnostic {
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
             data_path: m.dir.display().to_string(),
-            #[cfg(windows)]
-            overlay_windows: m.layers.len(),
-            #[cfg(target_os = "linux")]
-            overlay_windows: 0,
+            overlay_windows: m.layers.values().map(|layer| layer.widgets.len()).sum(),
             sqlite: m.history.is_some(),
             #[cfg(target_os = "linux")]
             upower_error: m.upower_error.map(devices::ScanError::message),
@@ -816,7 +914,7 @@ fn preferences(
         settings.validate()?;
         let mut m = state.model.lock().unwrap();
         if revision != m.revision {
-            return Err("Los ajustes cambiaron en otra acción. Vuelve a intentar.".into());
+            return Err(i18n::tr("native.settings_changed").into());
         }
         let old = m.settings.clone();
         let new_shortcut = settings.active_shortcut().to_owned();
@@ -886,11 +984,15 @@ fn preferences(
                 m.remember_device(device);
             }
         }
+        i18n::activate(m.settings.language);
         m.update_alerts(now());
-        m.revision
+        (m.revision, m.settings.language != old.language)
     };
+    if new_rev.1 {
+        refresh_native_language(app);
+    }
     changed(app);
-    Ok(new_rev)
+    Ok(new_rev.0)
 }
 #[derive(Deserialize)]
 struct Legacy {
@@ -966,6 +1068,15 @@ fn action(
         "edit" => edit(app),
         "stop_edit" => stop_edit(app),
         "toggle" => toggle(app),
+        #[cfg(target_os = "linux")]
+        "compact_indicator" => {
+            let mut model = state.model.lock().unwrap();
+            if model.hud_capabilities.compact {
+                model.compact_open = !model.compact_open;
+            }
+            drop(model);
+            changed(app);
+        }
         "bluetooth_settings" => native::open_bluetooth(&window)?,
         "cancel_capture" => state.capture_cancel.store(true, Ordering::Relaxed),
         "demo" => {
@@ -979,7 +1090,7 @@ fn action(
             let mut model = state.model.lock().unwrap();
             let threshold = model.profile().threshold.min(10);
             model.show_low_battery(
-                "Dispositivo de prueba".into(),
+                i18n::tr("ui.dispositivo_de_prueba").into(),
                 domain::Level::Percent(threshold),
                 true,
             );
@@ -987,7 +1098,7 @@ fn action(
             changed(app);
         }
         "quit" => panel::request(app, panel::Departure::Quit),
-        _ => return Err("Acción desconocida.".into()),
+        _ => return Err(i18n::tr("native.unknown_action").into()),
     }
     Ok(())
 }
@@ -1004,11 +1115,18 @@ async fn capture_hid(app: AppHandle, id: String) -> Result<Vec<headsets::Capture
             .iter()
             .find(|d| d.id == id)
             .cloned()
-            .ok_or("Vuelve a buscar el dispositivo antes de escanearlo.")?;
+            .ok_or(i18n::text(
+                "Vuelve a buscar el dispositivo antes de escanearlo.",
+                "Search for the device again before scanning.",
+            ))?;
         (device, state)
     };
     if state.capturing.swap(true, Ordering::AcqRel) {
-        return Err("Ya hay un escaneo en curso.".into());
+        return Err(i18n::text(
+            "Ya hay un escaneo en curso.",
+            "A scan is already in progress.",
+        )
+        .into());
     }
     state.capture_cancel.store(false, Ordering::Relaxed);
     let handle = app.clone();
@@ -1052,7 +1170,10 @@ fn history_view(
     days: u16,
 ) -> Result<HistoryView, String> {
     let m = state.model.lock().unwrap();
-    let db = m.history.as_ref().ok_or("Historial no disponible.")?;
+    let db = m
+        .history
+        .as_ref()
+        .ok_or(i18n::tr("native.history_unavailable"))?;
     db.view(
         device.as_deref(),
         now().saturating_sub(u64::from(days.clamp(1, 365)) * 86400),
@@ -1090,7 +1211,10 @@ fn read_card_histories(app: &AppHandle) -> Result<CardHistories, String> {
     let reader = History::open_reader(&path)?;
     let (tracked, devices, mut series) = {
         let m = state.model.lock().unwrap();
-        let db = m.history.as_ref().ok_or("Historial no disponible.")?;
+        let db = m
+            .history
+            .as_ref()
+            .ok_or(i18n::tr("native.history_unavailable"))?;
         reader.begin_read()?;
         let devices: Vec<_> = m
             .readings()
@@ -1159,14 +1283,14 @@ fn history_action(
         "clear" => {
             m.history
                 .as_mut()
-                .ok_or("Historial no disponible.")?
+                .ok_or(i18n::tr("native.history_unavailable"))?
                 .clear(device.as_deref())?;
             drop(m);
             *state.health_cache.lock().unwrap() = None;
         }
         "split" => {
             if !m.settings.history || m.history.is_none() {
-                return Err("Activa el registro de lecturas para iniciar una sesión nueva.".into());
+                return Err(i18n::tr("native.history_enable").into());
             }
             let device = device
                 .filter(|id| m.settings.tracks(id) && m.known_devices.contains_key(id))
@@ -1179,7 +1303,7 @@ fn history_action(
             m.history.as_mut().unwrap().split_next(&device);
             drop(m);
         }
-        _ => return Err("Acción desconocida.".into()),
+        _ => return Err(i18n::tr("native.unknown_action").into()),
     }
     changed(&app);
     Ok(())
@@ -1187,29 +1311,87 @@ fn history_action(
 
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    let open = format!("Abrir {APP_NAME}");
+    let open = i18n::tr("native.open_app");
     menu.append(&MenuItem::with_id(app, "panel", open, true, None::<&str>)?)?;
     #[cfg(windows)]
     for (id, title) in [
-        ("toggle", "Mostrar u ocultar indicador"),
-        ("edit", "Mover indicador"),
+        ("toggle", i18n::tr("native.toggle_indicator")),
+        ("edit", i18n::tr("native.move_indicator")),
     ] {
         menu.append(&MenuItem::with_id(app, id, title, true, None::<&str>)?)?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let floating = app
+            .state::<Shared>()
+            .model
+            .lock()
+            .unwrap()
+            .hud_capabilities
+            .floating;
+        let (id, key) = if floating {
+            ("toggle", "native.toggle_indicator")
+        } else {
+            ("compact", "hud.compact")
+        };
+        menu.append(&MenuItem::with_id(
+            app,
+            id,
+            i18n::tr(key),
+            true,
+            None::<&str>,
+        )?)?;
     }
     menu.append(&MenuItem::with_id(
         app,
         "quit",
-        format!("Salir de {APP_NAME}"),
+        i18n::tr("native.quit_app"),
         true,
         None::<&str>,
     )?)?;
     Ok(menu)
+}
+struct TrayMenu(Menu<tauri::Wry>);
+
+fn refresh_native_language(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(menu) = handle.try_state::<TrayMenu>() {
+            for (id, key) in [
+                ("panel", "native.open_app"),
+                ("toggle", "native.toggle_indicator"),
+                ("edit", "native.move_indicator"),
+                ("compact", "hud.compact"),
+                ("quit", "native.quit_app"),
+            ] {
+                if let Some(item) = menu.0.get(id) {
+                    if let Some(item) = item.as_menuitem() {
+                        let _ = item.set_text(i18n::tr(key));
+                    }
+                }
+            }
+        }
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.set_title(app_title());
+        }
+        if let Some(tray) = handle.tray_by_id("volt") {
+            let _ = tray.set_tooltip(Some(app_title()));
+        }
+    });
 }
 fn tray_action(app: &AppHandle, menu: tauri::menu::MenuEvent) {
     match menu.id().as_ref() {
         "panel" => show_panel(app),
         "toggle" => toggle(app),
         "edit" => edit(app),
+        #[cfg(target_os = "linux")]
+        "compact" => {
+            let state = app.state::<Shared>();
+            let mut model = state.model.lock().unwrap();
+            model.compact_open = !model.compact_open;
+            drop(model);
+            changed(app);
+        }
         "quit" => panel::request(app, panel::Departure::Quit),
         _ => {}
     }
@@ -1561,7 +1743,15 @@ fn main() {
             let portable = std::env::args().any(|argument| argument == "--portable");
             let health_review =
                 tauri::is_dev() && std::env::args().any(|arg| arg == "--health-review");
-            let dir = if health_review {
+            let app_review = tauri::is_dev() && std::env::args().any(|arg| arg == "--app-review");
+            let large_review = app_review && std::env::args().any(|arg| arg == "--review-large");
+            let dir = if app_review {
+                std::env::current_exe()?.with_file_name(if large_review {
+                    "Volt-1.2-review-large"
+                } else {
+                    "Volt-1.2-review"
+                })
+            } else if health_review {
                 std::env::current_exe()?.with_file_name("Volt-health-review")
             } else if portable {
                 let executable = std::env::current_exe()?;
@@ -1572,7 +1762,18 @@ fn main() {
                 app.path().app_local_data_dir()?
             };
             std::fs::create_dir_all(&dir)?;
+            i18n::activate(i18n::Preference::System);
             let (mut settings, mut message) = storage::load(&dir);
+            #[cfg(not(feature = "custom-protocol"))]
+            if app_review
+                && !dir.join("settings.json").exists()
+                && !dir.join("history.sqlite3").exists()
+            {
+                review::configure(&mut settings);
+                if let Err(error) = storage::save(&dir, &settings) {
+                    message = Some(error);
+                }
+            }
             if health_review
                 && !dir.join("settings.json").exists()
                 && !dir.join("history.sqlite3").exists()
@@ -1585,6 +1786,16 @@ fn main() {
                     message = Some(format!("Historial: {e}"));
                 })
                 .ok();
+            #[cfg(not(feature = "custom-protocol"))]
+            let mut history = history;
+            #[cfg(not(feature = "custom-protocol"))]
+            if app_review {
+                if let Some(db) = history.as_mut() {
+                    if let Err(error) = db.seed_review(now(), large_review) {
+                        message = Some(error);
+                    }
+                }
+            }
             let mut db_preferences = false;
             if let Some(db) = history.as_ref() {
                 match db.load_preferences() {
@@ -1596,6 +1807,7 @@ fn main() {
                     Err(error) => message = Some(format!("Preferencias SQLite: {error}")),
                 }
             }
+            i18n::activate(settings.language);
             let host = native::Host::new(app.handle().clone())?;
             if let Err(e) = native::hotkey(&host, "", settings.active_shortcut()) {
                 message = Some(e);
@@ -1628,9 +1840,12 @@ fn main() {
             let model = Model {
                 dir,
                 health_review,
+                app_review,
                 settings,
                 revision: 0,
                 screens: native::screens(app.handle()),
+                hud_capabilities: hud_capabilities(),
+                compact_open: app_review && std::env::args().any(|arg| arg == "--review-compact"),
                 pads: Vec::new(),
                 other: Vec::new(),
                 #[cfg(target_os = "linux")]
@@ -1648,7 +1863,6 @@ fn main() {
                 search_completed: 0,
                 discovery_requested: false,
                 inventory: Vec::new(),
-                #[cfg(windows)]
                 layers: BTreeMap::new(),
                 history,
                 db_preferences,
@@ -1675,6 +1889,7 @@ fn main() {
                 capture_cancel: AtomicBool::new(false),
             });
             let menu = tray_menu(app.handle())?;
+            app.manage(TrayMenu(menu.clone()));
             let mut builder = TrayIconBuilder::with_id("volt")
                 .menu(&menu)
                 .tooltip(app_title())
@@ -1697,8 +1912,15 @@ fn main() {
             }
             builder.build(app)?;
             native::watch_activation(activation, app.handle().clone());
+            #[cfg(target_os = "linux")]
+            hud::watch_display(app.handle());
             if !std::env::args().any(|a| a == "--tray") {
                 show_panel(app.handle());
+            }
+            #[cfg(not(feature = "custom-protocol"))]
+            if app_review {
+                review::start(app.handle());
+                return Ok(());
             }
             workers(app.handle());
             Ok(())
@@ -1713,6 +1935,8 @@ fn main() {
             tauri::RunEvent::Exit => {
                 #[cfg(windows)]
                 handle.state::<Shared>().hud.lock().unwrap().clear();
+                #[cfg(target_os = "linux")]
+                hud::clear();
                 handle.state::<native::Host>().close();
             }
             _ => {}

@@ -1,6 +1,6 @@
 {
   "productName": "Radar de Batería",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "dev.krauser.volt",
   "build": {
     "devUrl": "http://127.0.0.1:1420",
@@ -48,9 +48,10 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": [
-          "Spanish"
+          "Spanish",
+          "English"
         ],
-        "displayLanguageSelector": false,
+        "displayLanguageSelector": true,
         "uninstallerIcon": "icons/icon.ico",
         "installerIcon": "icons/icon.ico",
         "installerHooks": "installer/hooks.nsh"

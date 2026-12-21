@@ -74,7 +74,10 @@ pub fn panel_lifecycle(window: WebviewWindow, event: Event) -> Result<(), String
         state.listening = true;
         return Ok(());
     }
-    let departure = state.pending.take().ok_or("No hay un cierre pendiente.")?;
+    let departure = state
+        .pending
+        .take()
+        .ok_or(crate::i18n::tr("native.close_pending"))?;
     drop(state);
     let handle = app.clone();
     app.run_on_main_thread(move || match event {

@@ -1,4 +1,5 @@
 <script setup>
+import {t} from './i18n.js'
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {isTauri} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
@@ -8,9 +9,9 @@ import logo from '../src-tauri/icons/icon.ico?url'
 
 const emit=defineEmits(['error','minimized'])
 const windowHandle=isTauri()?getCurrentWindow():null
-const title=import.meta.env.DEV?appName+' (pruebas)':appName
+const title=computed(()=>import.meta.env.DEV?t('review.title'):appName)
 const maximized=ref(false)
-const maximizeLabel=computed(()=>maximized.value?'Restaurar':'Maximizar')
+const maximizeLabel=computed(()=>maximized.value?t('ui.restaurar'):t('ui.maximizar'))
 const listeners=[]
 let mounted=false,stateTimer,stateRequest=0
 
@@ -59,11 +60,11 @@ onUnmounted(()=>{
     <img class="window-logo" :src="logo" alt="" width="20" height="20" draggable="false" data-tauri-drag-region/>
     <span data-tauri-drag-region>{{title}}</span>
     <div v-if="windowHandle" class="window-controls">
-      <button type="button" title="Minimizar" aria-label="Minimizar" @click="control('minimize')"><Minus :size="13"/></button>
+      <button type="button" :title="t('ui.minimizar')" :aria-label="t('ui.minimizar')" @click="control('minimize')"><Minus :size="13"/></button>
       <button type="button" :title="maximizeLabel" :aria-label="maximizeLabel" @click="control('toggleMaximize')">
         <component :is="maximized?Copy:Square" :size="12"/>
       </button>
-      <button type="button" class="window-close" title="Cerrar" aria-label="Cerrar" @click="control('close')"><X :size="13"/></button>
+      <button type="button" class="window-close" :title="t('ui.cerrar')" :aria-label="t('ui.cerrar')" @click="control('close')"><X :size="13"/></button>
     </div>
   </header>
 </template>

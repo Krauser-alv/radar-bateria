@@ -1,4 +1,5 @@
 <script setup>
+import {t,plural} from './i18n.js'
 import {computed} from 'vue'
 import {Plus,RefreshCw} from 'lucide-vue-next'
 import DeviceCard from './DeviceCard.vue'
@@ -8,15 +9,15 @@ const props=defineProps({shownDevices:Array,settings:Object,overlayReadable:Arra
 defineEmits(['refresh','discover','open-history','open-health','manual-level'])
 
 const deviceGroups=computed(()=>[
-  {id:'active',title:'Activos',devices:props.shownDevices.filter(device=>!device.offline)},
-  {id:'offline',title:'Desconectados',devices:props.shownDevices.filter(device=>device.offline)},
+  {id:'active',title:t('ui.activos'),devices:props.shownDevices.filter(device=>!device.offline)},
+  {id:'offline',title:t('ui.desconectados'),devices:props.shownDevices.filter(device=>device.offline)},
 ].filter(group=>group.devices.length))
 const disconnectedCount=computed(()=>props.shownDevices.filter(device=>device.offline).length)
 
 function historyUnavailable(id){
-  if(!props.settings.history) return 'El registro de lecturas está desactivado.'
-  if(!props.cardHistory?.last_readings) return props.loadingCardHistory?'Consultando lecturas guardadas…':'El historial local no está disponible.'
-  return Object.hasOwn(props.cardHistory.last_readings,id)?'':'Todavía no hay lecturas guardadas.'
+  if(!props.settings.history) return t('ui.el_registro_de_lecturas_esta_desactivado')
+  if(!props.cardHistory?.last_readings) return props.loadingCardHistory?t('ui.consultando_lecturas_guardadas'):t('ui.el_historial_local_no_esta_disponible')
+  return Object.hasOwn(props.cardHistory.last_readings,id)?'':t('ui.todavia_no_hay_lecturas_guardadas')
 }
 
 let draggedDevice=''
@@ -41,19 +42,19 @@ function setThreshold(device,text){
 
 <template>
   <header class="view-heading devices-heading">
-    <h1>Dispositivos</h1>
-    <button type="button" class="device-action-button reading-refresh" :disabled="!ready || searching" @click="$emit('refresh')"><RefreshCw :size="15" :class="{spinning:searching}"/><span role="status">{{searching?'Actualizando…':'Actualizar lecturas'}}</span></button>
-    <p v-if="shownDevices.length" class="devices-count">{{shownDevices.length === 1 ? '1 dispositivo en seguimiento' : shownDevices.length+' dispositivos en seguimiento'}}<template v-if="disconnectedCount"> · {{disconnectedCount}} {{disconnectedCount===1?'desconectado':'desconectados'}}</template></p>
-    <dl class="reading-cadence" aria-label="Intervalo de consulta">
-      <div><dt>Dispositivos</dt><dd>cada {{settings.poll_devices_secs}} s</dd></div>
-      <div><dt><span class="reading-cadence-separator" aria-hidden="true">·</span>Mandos XInput</dt><dd>cada {{settings.poll_secs}} s</dd></div>
+    <h1>{{t('ui.dispositivos')}}</h1>
+    <button type="button" class="device-action-button reading-refresh" :disabled="!ready || searching" @click="$emit('refresh')"><RefreshCw :size="15" :class="{spinning:searching}"/><span role="status">{{searching?t('ui.actualizando'):t('ui.actualizar_lecturas')}}</span></button>
+    <p v-if="shownDevices.length" class="devices-count">{{plural('device.monitored',shownDevices.length)}}<template v-if="disconnectedCount"> · {{plural('device.disconnected',disconnectedCount)}}</template></p>
+    <dl class="reading-cadence" :aria-label="t('ui.intervalo_de_consulta')">
+      <div><dt>{{t('ui.dispositivos')}}</dt><dd>{{t('ui.cada')}} {{settings.poll_devices_secs}} s</dd></div>
+      <div><dt><span class="reading-cadence-separator" aria-hidden="true">·</span>{{t('ui.mandos_xinput')}}</dt><dd>{{t('ui.cada')}} {{settings.poll_secs}} s</dd></div>
     </dl>
   </header>
 
   <div v-if="!shownDevices.length" class="empty devices-empty">
-    <h2>{{!ready?'Cargando dispositivos…':searching?'Buscando dispositivos…':'Aún no hay dispositivos'}}</h2>
+    <h2>{{!ready?t('ui.cargando_dispositivos'):searching?t('ui.buscando_dispositivos'):t('ui.aun_no_hay_dispositivos')}}</h2>
     <div class="actions" v-if="ready && !searching">
-      <button class="button" type="button" @click="$emit('discover')"><Plus :size="15"/> Añadir dispositivo</button>
+      <button class="button" type="button" @click="$emit('discover')"><Plus :size="15"/> {{t('ui.anadir_dispositivo')}}</button>
     </div>
   </div>
   <section v-for="group in deviceGroups" :key="group.id" class="device-group" :class="{'offline-group':group.id==='offline'}" :aria-labelledby="'devices-'+group.id">

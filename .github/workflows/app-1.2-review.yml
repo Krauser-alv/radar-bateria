@@ -1,0 +1,54 @@
+name: Radar 1.2.0 — auditoría de Linux
+on:
+  push:
+    branches: [feature/i18n-1.2.0]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'test/**'
+      - 'scripts/audit/linux-review.sh'
+      - '.github/workflows/app-1.2-review.yml'
+      - 'package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Dependencias GTK y entornos gráficos
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsqlite3-dev upower libgtk-layer-shell0 xvfb x11-utils xdotool openbox picom imagemagick sway grim weston jq
+      - name: Pruebas y compilación sin paquete
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo build --locked --no-default-features --manifest-path src-tauri/Cargo.toml
+      - name: X11 con gestor de ventanas y compositor
+        if: success()
+        run: dbus-run-session -- bash scripts/audit/linux-review.sh x11
+      - name: Wayland con Layer Shell (Sway headless)
+        if: success()
+        run: dbus-run-session -- bash scripts/audit/linux-review.sh sway
+      - name: Wayland sin Layer Shell (Weston headless)
+        if: success()
+        run: dbus-run-session -- bash scripts/audit/linux-review.sh weston
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-linux-app-review
+          path: app-review-results/
+          retention-days: 7

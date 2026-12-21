@@ -1,4 +1,4 @@
-use crate::geometry::{Rect, Screen};
+use crate::geometry::Screen;
 use gtk::prelude::*;
 use std::{
     fs, io,
@@ -60,48 +60,21 @@ impl Host {
     pub fn close(&self) {}
 }
 
-pub fn screens(app: &AppHandle) -> Vec<Screen> {
-    let primary = app.primary_monitor().ok().flatten().map(|m| *m.position());
-    app.available_monitors()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|monitor| {
-            let p = *monitor.position();
-            let name = monitor.name().cloned().unwrap_or_else(|| "Pantalla".into());
-            let area = monitor.work_area();
-            Screen {
-                id: format!("{name}:{}:{}", p.x, p.y),
-                name,
-                work: Rect {
-                    x: area.position.x,
-                    y: area.position.y,
-                    w: area.size.width,
-                    h: area.size.height,
-                },
-                bounds: Rect {
-                    x: p.x,
-                    y: p.y,
-                    w: monitor.size().width,
-                    h: monitor.size().height,
-                },
-                scale: monitor.scale_factor(),
-                primary: primary == Some(p),
-            }
-        })
-        .collect()
+pub fn screens(_: &AppHandle) -> Vec<Screen> {
+    crate::hud::screens()
 }
 
 pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
     let parent = window.gtk_window().map_err(|error| error.to_string())?;
     let dialog = gtk::FileChooserDialog::builder()
-        .title("Guardar historial de Radar")
+        .title(crate::i18n::tr("native.save_history"))
         .transient_for(&parent)
         .modal(true)
         .action(gtk::FileChooserAction::Save)
         .build();
     dialog.add_buttons(&[
-        ("Cancelar", gtk::ResponseType::Cancel),
-        ("Guardar", gtk::ResponseType::Accept),
+        (crate::i18n::tr("ui.cancelar"), gtk::ResponseType::Cancel),
+        (crate::i18n::tr("native.save"), gtk::ResponseType::Accept),
     ]);
     dialog.set_do_overwrite_confirmation(true);
     dialog.set_current_name("historial-radar.csv");
@@ -124,13 +97,13 @@ pub fn hotkey(_: &Host, _: &str, _: &str) -> Result<(), String> {
 
 pub fn startup(enabled: bool, _: bool) -> Result<(), String> {
     if enabled {
-        return Err("El inicio automático aún no está disponible en Linux.".into());
+        return Err(crate::i18n::tr("native.startup_linux").into());
     }
     Ok(())
 }
 
 pub fn open_bluetooth(_: &WebviewWindow) -> Result<(), String> {
-    Err("Abre Bluetooth en los ajustes de tu entorno de escritorio.".into())
+    Err(crate::i18n::tr("native.bluetooth_linux").into())
 }
 
 pub fn round_panel_corners(_: &WebviewWindow) {}

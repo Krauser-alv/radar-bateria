@@ -1,4 +1,5 @@
 <script setup>
+import {t} from './i18n.js'
 import {onBeforeUnmount,ref} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 
@@ -14,9 +15,9 @@ async function scan(){
   countdown=setInterval(()=>seconds.value=Math.max(0,Math.ceil(30-(Date.now()-start)/1000)),150)
   try {
     const frames=await invoke('capture_hid',{id:props.device.id})
-    if(cancelled.value){message.value='Escaneo cancelado.';return}
+    if(cancelled.value){message.value=t('ui.escaneo_cancelado');return}
     reports.value=frames
-    if(!frames.length) message.value='No se recibieron informes. Comprueba la conexión y vuelve a escanear.'
+    if(!frames.length) message.value=t('ui.no_se_recibieron_informes_comprueba_la_conexion_y_vuelve_a_escanear')
   }catch(e){message.value=String(e?.message||e)}
   finally{clearInterval(countdown);running.value=false}
 }
@@ -36,36 +37,36 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
 
 <template>
   <section class="card setup-card">
-    <h2>1. Escanear el dispositivo</h2>
-    <p>Durante los 30 segundos de escaneo, apaga y enciende el dispositivo para que vuelva a enviar su batería.</p>
+    <h2>{{t('ui.1_escanear_el_dispositivo')}}</h2>
+    <p>{{t('ui.durante_los_30_segundos_de_escaneo_apaga_y_enciende_el_dispositivo_para_que_vuelva_a_e')}}</p>
     <div class="actions">
-      <button class="primary" :disabled="running || !native" @click="scan">{{running?'Escaneando…':'Iniciar escaneo'}}</button>
-      <button v-if="running" :disabled="cancelled" @click="cancel">Cancelar</button>
+      <button class="primary" :disabled="running || !native" @click="scan">{{running?t('ui.escaneando'):t('ui.iniciar_escaneo')}}</button>
+      <button v-if="running" :disabled="cancelled" @click="cancel">{{t('ui.cancelar')}}</button>
     </div>
     <div v-if="running" class="scan-progress"><progress :value="30-seconds" max="30"/> <span>{{seconds}} s</span></div>
     <p v-if="message" role="status">{{message}}</p>
   </section>
   <section v-if="reports.length" class="card setup-card">
-    <h2>2. Elegir el valor de batería</h2>
-    <p>Selecciona el valor que corresponde a la batería indicada por el dispositivo.</p>
+    <h2>{{t('ui.2_elegir_el_valor_de_bateria')}}</h2>
+    <p>{{t('ui.selecciona_el_valor_que_corresponde_a_la_bateria_indicada_por_el_dispositivo')}}</p>
     <div v-for="(report,index) in reports" :key="index" class="report-row">
-      <small>Canal {{report.usage_page.toString(16)}} · Informe {{report.report_id}} · {{report.count}} veces</small>
+      <small>{{t('ui.canal')}} {{report.usage_page.toString(16)}} {{t('ui.informe')}} {{report.report_id}} · {{report.count}} {{t('ui.veces')}}</small>
       <div class="actions byte-grid">
         <button v-for="(byte,offset) in report.bytes" :key="offset" :disabled="offset===0" :aria-pressed="chosen?.report===report && chosen?.offset===offset" @click="chosen={report,offset}">{{byte}}</button>
       </div>
     </div>
   </section>
   <form v-if="chosen" class="card setup-card" @submit.prevent="saveReport">
-    <h2>3. Confirmar</h2>
-    <label class="check-line"><input v-model="direct" type="checkbox"/> El valor seleccionado es el porcentaje de batería</label>
-    <label v-if="!direct" class="field">Porcentaje que muestra la app del dispositivo<input v-model.number="known" type="number" min="1" max="100" required/></label>
-    <button type="submit" class="primary" :disabled="!direct && !chosen.report.bytes[chosen.offset]">Guardar y añadir</button>
+    <h2>{{t('ui.3_confirmar')}}</h2>
+    <label class="check-line"><input v-model="direct" type="checkbox"/> {{t('ui.el_valor_seleccionado_es_el_porcentaje_de_bateria')}}</label>
+    <label v-if="!direct" class="field">{{t('ui.porcentaje_que_muestra_la_app_del_dispositivo')}}<input v-model.number="known" type="number" min="1" max="100" required/></label>
+    <button type="submit" class="primary" :disabled="!direct && !chosen.report.bytes[chosen.offset]">{{t('ui.guardar_y_anadir')}}</button>
   </form>
   <details class="card setup-card" v-if="!running">
-    <summary>Añadir una lectura manual</summary>
+    <summary>{{t('ui.anadir_una_lectura_manual')}}</summary>
     <form @submit.prevent="emit('save',Number(manual))">
-      <label class="field">Nivel de batería (%)<input v-model="manual" type="number" min="0" max="100" required/></label>
-      <button type="submit" class="primary">Añadir</button>
+      <label class="field">{{t('ui.nivel_de_bateria')}}<input v-model="manual" type="number" min="0" max="100" required/></label>
+      <button type="submit" class="primary">{{t('ui.anadir')}}</button>
     </form>
   </details>
 </template>

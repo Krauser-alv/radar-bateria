@@ -273,7 +273,7 @@ fn summarize(
         .map_or(0, History::health_erase_epoch);
     if current_erase_epoch > query.revision {
         *cache = None;
-        return Err("El historial cambió. Vuelve a consultar la salud de batería.".into());
+        return Err(crate::i18n::tr("native.history_changed").into());
     }
     Ok(peers
         .into_iter()

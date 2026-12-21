@@ -33,9 +33,9 @@ pub fn load(dir: &Path) -> (Settings, Option<String>) {
 
 pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
     if bytes.len() > 262144 {
-        return Err("Archivo de configuración demasiado grande.".into());
+        return Err(crate::i18n::tr("native.settings_too_large").into());
     }
-    let invalid = || "Formato de configuración inválido.".to_string();
+    let invalid = || crate::i18n::tr("native.settings_file_invalid").to_string();
     let mut document: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
     let fields = document.as_object_mut().ok_or_else(invalid)?;
     if fields.get("version").and_then(serde_json::Value::as_u64) == Some(1)

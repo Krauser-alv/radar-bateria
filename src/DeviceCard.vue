@@ -1,4 +1,5 @@
 <script setup>
+import {t} from './i18n.js'
 import {computed} from 'vue'
 import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
 import DeviceIconPicker from './DeviceIconPicker.vue'
@@ -21,8 +22,8 @@ const chargeWidth=computed(()=>{
 const runtime=computed(()=>props.historyEnabled?props.chart?.runtime:null)
 const runtimeLabel=computed(()=>{
   const level=props.device.level
-  if(level?.percent<=10 || level?.tier===0) return 'Batería en reserva'
-  if(!runtime.value) return props.historyEnabled?'Calculando autonomía':'Historial desactivado'
+  if(level?.percent<=10 || level?.tier===0) return t('ui.bateria_en_reserva')
+  if(!runtime.value) return props.historyEnabled?t('ui.calculando_autonomia'):t('ui.historial_desactivado')
   const low=duration(runtime.value.low_minutes), high=duration(runtime.value.high_minutes)
   return '≈ '+(low===high?low:low+' – '+high)
 })
@@ -52,50 +53,50 @@ function duration(minutes){
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
         </span>
-        <small>{{device.charging?'Cargando':device.source==='manual'?'Lectura manual':device.source==='internal' && device.level==='unknown'?'Sin lectura reciente':readingAge}}</small>
+        <small>{{device.charging?t('ui.cargando_2'):device.source==='manual'?t('ui.lectura_manual'):device.source==='internal' && device.level==='unknown'?t('ui.sin_lectura_reciente'):readingAge}}</small>
       </div>
       <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeWidth+'%'}"></span></div>
       <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
-        :title="runtime && (runtime.recent?'Estimación según la descarga reciente':'Estimación según varios ciclos de descarga')">
+        :title="runtime && (runtime.recent?t('ui.estimacion_segun_la_descarga_reciente'):t('ui.estimacion_segun_varios_ciclos_de_descarga'))">
         <Clock3 :size="14" aria-hidden="true"/>
-        <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">Hasta {{runtime.target==='Crítica'?'nivel crítico':'el '+runtime.target}}</small></div>
+        <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">{{t('ui.hasta')}} {{runtime.target==='Crítica'?t('ui.nivel_critico'):runtime.target}}</small></div>
       </div>
     </summary>
     <div class="device-settings">
-      <label class="field">Nombre personalizado<input maxlength="80" :value="options.alias" :placeholder="device.name" @change="$emit('option','alias',$event.target.value.trim())"/></label>
+      <label class="field">{{t('ui.nombre_personalizado')}}<input maxlength="80" :value="options.alias" :placeholder="device.name" @change="$emit('option','alias',$event.target.value.trim())"/></label>
       <div class="device-actions" v-if="device.source!=='manual'">
         <button type="button" class="device-action-button card-history-button" :disabled="Boolean(historyUnavailable)"
           :aria-describedby="historyUnavailable?'history-unavailable-'+device.id:undefined" @click="$emit('open-history')">
-          <HistoryIcon :size="15" aria-hidden="true"/> Ver historial
+          <HistoryIcon :size="15" aria-hidden="true"/> {{t('ui.ver_historial')}}
           <ChevronRight v-if="!historyUnavailable" class="card-history-arrow" :size="15" aria-hidden="true"/>
         </button>
         <small v-if="historyUnavailable" :id="'history-unavailable-'+device.id">{{historyUnavailable}}</small>
       </div>
       <button type="button" class="device-action-button card-history-button" @click="$emit('open-health')">
-        <Activity :size="15" aria-hidden="true"/> Salud de batería
+        <Activity :size="15" aria-hidden="true"/> {{t('ui.salud_de_bateria')}}
         <ChevronRight class="card-history-arrow" :size="15" aria-hidden="true"/>
       </button>
-      <svg v-if="sparkline" class="sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" aria-label="Tendencia reciente de batería"><polyline :points="sparkline"/></svg>
-      <label v-if="device.source==='manual'" class="field">Nivel de batería (%)<input type="number" min="0" max="100" :value="device.level.percent" @change="$emit('manual-level',$event)"/></label>
+      <svg v-if="sparkline" class="sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" :aria-label="t('ui.tendencia_reciente_de_bateria')"><polyline :points="sparkline"/></svg>
+      <label v-if="device.source==='manual'" class="field">{{t('ui.nivel_de_bateria')}}<input type="number" min="0" max="100" :value="device.level.percent" @change="$emit('manual-level',$event)"/></label>
       <div v-if="manualOrder" class="actions">
-        <button class="button" :disabled="!canMoveUp" @click="$emit('move',-1)">Subir</button>
-        <button class="button" :disabled="!canMoveDown" @click="$emit('move',1)">Bajar</button>
+        <button class="button" :disabled="!canMoveUp" @click="$emit('move',-1)">{{t('ui.subir')}}</button>
+        <button class="button" :disabled="!canMoveDown" @click="$emit('move',1)">{{t('ui.bajar')}}</button>
       </div>
-      <label v-if="historyEnabled && notifyStale" class="field">Aviso de lectura antigua
+      <label v-if="historyEnabled && notifyStale" class="field">{{t('ui.aviso_de_lectura_antigua')}}
         <select :value="options.stale_days ?? ''" @change="$emit('option','stale_days',$event.target.value===''?null:Number($event.target.value))">
-          <option value="">General</option><option value="0">Desactivado</option>
+          <option value="">{{t('ui.general')}}</option><option value="0">{{t('ui.desactivado')}}</option>
           <option v-for="days in 14" :key="days" :value="days">{{days}} d</option>
         </select>
       </label>
       <details v-if="canConfigure" class="advanced device-options">
-        <summary>Más opciones <ChevronDown :size="14"/></summary>
-        <label class="field">Aviso de batería baja
-          <select v-if="device.level?.tier!==undefined" :value="options.threshold ?? ''" @change="$emit('threshold',$event.target.value)"><option value="">General</option><option v-for="(title,i) in labels" :key="title" :value="i">{{title}}</option></select>
-          <input v-else type="number" min="0" max="100" placeholder="General" :value="options.threshold" @change="$emit('threshold',$event.target.value)"/>
+        <summary>{{t('ui.mas_opciones')}} <ChevronDown :size="14"/></summary>
+        <label class="field">{{t('ui.aviso_de_bateria_baja')}}
+          <select v-if="device.level?.tier!==undefined" :value="options.threshold ?? ''" @change="$emit('threshold',$event.target.value)"><option value="">{{t('ui.general')}}</option><option v-for="(title,i) in labels" :key="title" :value="i">{{title}}</option></select>
+          <input v-else type="number" min="0" max="100" :placeholder="t('ui.general')" :value="options.threshold" @change="$emit('threshold',$event.target.value)"/>
         </label>
-        <button type="button" class="button hide-device" @click="$emit('option','hidden',true)">Ocultar dispositivo</button>
+        <button type="button" class="button hide-device" @click="$emit('option','hidden',true)">{{t('ui.ocultar_dispositivo')}}</button>
       </details>
-      <button v-else type="button" class="button hide-device" @click="$emit('option','hidden',true)">Ocultar dispositivo</button>
+      <button v-else type="button" class="button hide-device" @click="$emit('option','hidden',true)">{{t('ui.ocultar_dispositivo')}}</button>
     </div>
   </details>
 </template>

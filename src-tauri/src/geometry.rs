@@ -1,4 +1,3 @@
-#[cfg(any(windows, test))]
 use crate::domain::{Axis, Placement, Profile};
 use serde::Serialize;
 
@@ -31,14 +30,12 @@ pub struct Screen {
     pub scale: f64,
     pub primary: bool,
 }
-#[cfg(any(windows, test))]
 impl Screen {
     pub fn px(&self, dp: f64) -> u32 {
         (dp * self.scale).round().max(1.0) as u32
     }
 }
 
-#[cfg(any(windows, test))]
 pub fn screen_for<'a>(screens: &'a [Screen], id: &str) -> Option<&'a Screen> {
     screens
         .iter()
@@ -62,7 +59,6 @@ pub fn screen_at(screens: &[Screen], x: i32, y: i32) -> Option<&Screen> {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[cfg(any(windows, test))]
 pub struct Layout {
     pub cols: usize,
     pub max_cells: usize,
@@ -70,7 +66,6 @@ pub struct Layout {
     pub height: u32,
 }
 
-#[cfg(any(windows, test))]
 pub fn layout(s: &Screen, p: &Profile, count: usize) -> Layout {
     let zoom = f64::from(p.size) / 100.0;
     let width = match p.style {
@@ -96,7 +91,6 @@ pub fn layout(s: &Screen, p: &Profile, count: usize) -> Layout {
     }
 }
 
-#[cfg(any(windows, test))]
 fn place_axis(start: i32, span: u32, size: u32, scale: f64, axis: &Axis) -> i32 {
     let free = span.saturating_sub(size);
     let gap = |dp| (f64::from(dp) * scale).round() as u32;
@@ -108,7 +102,6 @@ fn place_axis(start: i32, span: u32, size: u32, scale: f64, axis: &Axis) -> i32 
     start + offset as i32
 }
 
-#[cfg(any(windows, test))]
 pub fn positioned(s: &Screen, p: &Placement, l: Layout) -> Rect {
     Rect {
         x: place_axis(s.work.x, s.work.w, l.width, s.scale, &p.x),

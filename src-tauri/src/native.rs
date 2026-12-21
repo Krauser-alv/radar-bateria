@@ -59,7 +59,7 @@ pub fn hwnd(w: &WebviewWindow) -> Option<HWND> {
 }
 
 pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
-    let title = wide("Exportar historial de batería");
+    let title = wide(crate::i18n::tr("native.export_history"));
     let filter = wide("Archivo CSV (*.csv)\0*.csv\0");
     let extension = wide("csv");
     let filename = wide("Radar-de-Bateria-historial.csv");
@@ -290,7 +290,7 @@ pub fn hotkey(host: &Host, old: &str, new: &str) -> Result<(), String> {
     if let Some((mods, key)) = crate::domain::shortcut(old) {
         unsafe { RegisterHotKey(h, HOTKEY, mods, key) };
     }
-    Err("Windows no pudo registrar el atajo. Puede estar ocupado por otra aplicación.".into())
+    Err(crate::i18n::tr("native.hotkey_conflict").into())
 }
 pub fn escape(host: &Host, enabled: bool) {
     let h = host.handle();
@@ -382,7 +382,7 @@ pub fn open_bluetooth(window: &WebviewWindow) -> Result<(), String> {
     if result as isize > 32 {
         Ok(())
     } else {
-        Err("Windows no pudo abrir la configuración de Bluetooth.".into())
+        Err(crate::i18n::tr("native.bluetooth_windows").into())
     }
 }
 

@@ -245,6 +245,7 @@ impl Profile {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    pub language: crate::i18n::Preference,
     pub version: u8,
     pub enabled: bool,
     pub active: String,
@@ -279,6 +280,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 4,
+            language: crate::i18n::Preference::default(),
             enabled: true,
             active: "gaming".into(),
             profiles: vec![Profile {
@@ -367,7 +369,7 @@ impl Settings {
             && (self.shortcut.is_empty() || shortcut(&self.shortcut).is_some());
         valid
             .then_some(())
-            .ok_or_else(|| "Hay valores de configuración inválidos.".into())
+            .ok_or_else(|| crate::i18n::tr("native.settings_invalid").into())
     }
     pub fn profile(&self, id: &str) -> &Profile {
         self.profiles

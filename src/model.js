@@ -1,7 +1,9 @@
+import {computed} from 'vue'
+import {t} from './i18n.js'
 export const appName = 'Radar de Batería'
-export const labels = ['Crítica', 'Baja', 'Media', 'Completa']
-export const kinds = { controller:'Mando', mouse:'Mouse', keyboard:'Teclado', headset:'Audífonos', other:'Otro' }
-export const sources = { xinput:'XInput', upower:'UPower', bluetooth_windows:'Bluetooth de Windows', ble:'BLE Battery Service', windows_hid:'Mando HID de Windows', logitech_g733:'Receptor USB Logitech', manual:'Lectura manual', calibrated_hid:'HID calibrado', demo:'Ejemplo' }
+export const labels = computed(()=>[t('ui.critica'), t('ui.baja'), t('ui.media'), t('ui.completa')])
+export const kinds = computed(()=>({ controller:t('ui.mando'), mouse:t('ui.mouse'), keyboard:t('ui.teclado'), headset:t('ui.audifonos'), other:t('ui.otro') }))
+export const sources = computed(()=>({ xinput:'XInput', upower:'UPower', bluetooth_windows:t('ui.bluetooth_de_windows'), ble:'BLE Battery Service', windows_hid:t('ui.mando_hid_de_windows'), logitech_g733:t('ui.receptor_usb_logitech'), manual:t('ui.lectura_manual'), calibrated_hid:t('ui.hid_calibrado'), demo:t('ui.ejemplo') }))
 export const themeModes = ['system','light','dark','custom','contrast']
 export const clone = value => JSON.parse(JSON.stringify(value))
 export const defaultTheme = {
@@ -15,7 +17,7 @@ export const defaultProfile = {
 }
 export function defaults() {
   return {
-    version:4, enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
+    version:4, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
     startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false,
     notify_charging:false, notify_charged:false, notify_stale:false, stale_days:7,
     devices:{}, tracked:[], show_internal_batteries:null, manual_devices:{}, calibrated_devices:{}, startup:false, tray_close:true, poll_secs:30, poll_devices_secs:30, bluetooth:true, history:true, retention:90, migrated:false,
@@ -35,8 +37,8 @@ export function samples(count=2) {
 }
 export function levelText(level) {
   if (typeof level?.percent === 'number') return level.percent+' %'
-  if (typeof level?.tier === 'number') return labels[level.tier] ?? 'Sin lectura'
-  return level === 'wired' ? 'Por cable' : 'Sin lectura'
+  if (typeof level?.tier === 'number') return labels.value[level.tier] ?? t('ui.sin_lectura')
+  return level === 'wired' ? t('ui.por_cable') : t('ui.sin_lectura')
 }
 export function tone(row) {
   if (row.level?.tier===0 || row.level?.percent<=20) return 'critical'
@@ -54,7 +56,7 @@ export function isSelectable(device,settings,now=Date.now()/1000) {
      Number.isInteger(level?.percent) && level.percent>=0 && level.percent<=100)
 }
 export function parseTheme(text) {
-  if (new TextEncoder().encode(text).length>8192) throw Error('El tema supera 8 KB.')
+  if (new TextEncoder().encode(text).length>8192) throw Error(t('ui.el_tema_supera_8_kb'))
   const value=JSON.parse(text)
   const allowed=Object.keys(defaultTheme)
   if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==allowed.length ||
@@ -62,7 +64,7 @@ export function parseTheme(text) {
       !['system','mono','serif'].includes(value.font) || !Number.isInteger(value.radius) || value.radius<0 || value.radius>28 ||
       !Number.isInteger(value.spacing) || value.spacing<4 || value.spacing>20 ||
       ['background','text','accent','good','low','critical'].some(k=>typeof value[k]!=='string' || !/^#[0-9a-f]{6}$/i.test(value[k]))) {
-    throw Error('El archivo no contiene un tema Volt válido.')
+    throw Error(t('ui.el_archivo_no_contiene_un_tema_volt_valido'))
   }
   return value
 }

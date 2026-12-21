@@ -198,6 +198,29 @@ impl History {
         Ok(history)
     }
 
+    #[cfg(not(feature = "custom-protocol"))]
+    pub fn seed_review(&mut self, at: u64, large: bool) -> Result<(), String> {
+        if !self.query("SELECT 1 FROM readings LIMIT 1")?.is_empty() {
+            return Ok(());
+        }
+        let cycles = if large { 6250 } else { 10 };
+        let start = at.saturating_sub(cycles * 1200 + 600);
+        self.query(&format!("BEGIN IMMEDIATE;
+            WITH RECURSIVE sessions(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sessions WHERE n<{cycles}),
+            steps(s) AS (VALUES(0),(1),(2),(3)),
+            devices(id,name,source,kind) AS (VALUES
+                ('review:controller','Xbox Review Controller','xinput','tier'),
+                ('review:headset','Review Headset','ble','percent'),
+                ('review:mouse','Review Mouse','ble','percent'),
+                ('review:keyboard','Review Keyboard','ble','percent'))
+            INSERT INTO readings(device,name,source,session,at,until,kind,level,charging)
+            SELECT id,name,source,n,{start}+n*1200+s*240,{start}+n*1200+(s+1)*240-30,kind,
+                CASE WHEN kind='tier' THEN 3-s ELSE 81-s*7 END,0
+            FROM sessions CROSS JOIN steps CROSS JOIN devices; COMMIT;"))?;
+        self.seq = cycles as i64 + 1;
+        Ok(())
+    }
+
     pub fn open_reader(path: &Path) -> Result<Self, String> {
         let reader = Self::connect(path, true)?;
         reader.query("PRAGMA busy_timeout=25;")?;

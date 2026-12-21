@@ -468,3 +468,6 @@ nav button { min-height: 39px; }
   .settings-layout { gap: 0; }
   .battery-toast { right: 16px; bottom: 16px; }
 }
+
+.locale-select { min-width: 0; max-width: 100%; }
+.platform-note { color: var(--muted); padding: 10px 16px; margin: 0; font-size: 12px; border-bottom: 1px solid var(--border); }

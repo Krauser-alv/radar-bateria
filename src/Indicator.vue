@@ -1,4 +1,5 @@
 <script setup>
+import {t,plural} from './i18n.js'
 import {computed} from 'vue'
 import DeviceIcon from './DeviceIcon.vue'
 import {levelText,tone} from './model.js'
@@ -19,11 +20,11 @@ function caption(row) {
 
 <template>
   <div class="readings" :class="['style-'+profile.style, {horizontal:profile.horizontal, fixed:layout}]" :data-theme="profile.theme.mode" :style="styles">
-    <div v-for="row in rows" :key="row.id" class="reading" :data-tone="tone(row)" :aria-label="row.name+', '+levelText(row.level)+(row.charging?', cargando':'')">
+    <div v-for="row in rows" :key="row.id" class="reading" :data-tone="tone(row)" :aria-label="row.name+', '+levelText(row.level)+(row.charging?t('ui.cargando_3'):'')">
       <DeviceIcon :row="row" class="reading-icon"/>
       <span v-if="profile.style===1" class="reading-name" :title="row.name">{{row.name}}</span>
       <strong>{{caption(row)}}</strong>
     </div>
-    <div v-if="extra" class="reading more">+{{extra}} dispositivos</div>
+    <div v-if="extra" class="reading more">+{{plural('indicator.devices',extra)}}</div>
   </div>
 </template>
