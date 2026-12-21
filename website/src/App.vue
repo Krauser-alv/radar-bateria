@@ -148,6 +148,7 @@ onMounted(() => {
           <HardDrive :size="27" aria-hidden="true" />
           <p>{{ t.privacyApp }}</p>
           <p>{{ t.privacyWeb }}</p>
+          <a class="text-link" href="https://www.cloudflare.com/privacypolicy/">{{ t.cloudflarePrivacy }} <ArrowUpRight :size="16" aria-hidden="true" /></a>
           <a class="text-link" href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">{{ t.githubPrivacy }} <ArrowUpRight :size="16" aria-hidden="true" /></a>
         </div>
       </div>

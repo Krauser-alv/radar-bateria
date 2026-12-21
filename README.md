@@ -2,13 +2,13 @@
 
 # Radar de Batería
 
-[**Página oficial**](https://krauser-alv.github.io/radar-bateria/) · [English website](https://krauser-alv.github.io/radar-bateria/en/) · [Descargas / Downloads](https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.0)
+[**Página oficial**](https://batteryradar.pages.dev/) · [English website](https://batteryradar.pages.dev/en/) · [Descargas / Downloads](https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.0)
 
 Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el indicador flotante puede seguir visible con el panel cerrado. En Linux, el panel lee las baterías que el sistema expone mediante UPower. Los ajustes y las lecturas se guardan localmente.
 
 ## Radar de Batería 1.2.0 · Capturas / Screenshots
 
-| [Español](https://krauser-alv.github.io/radar-bateria/es/#explorar) | [English](https://krauser-alv.github.io/radar-bateria/en/#explorar) |
+| [Español](https://batteryradar.pages.dev/es/#explorar) | [English](https://batteryradar.pages.dev/en/#explorar) |
 | :---: | :---: |
 | **Dispositivos · Windows** | **Devices · Windows** |
 | [![Carga de cuatro periféricos en tema oscuro · Windows](website/public/images-1.2.0/windows-devices-dark.webp)](website/public/images-1.2.0/windows-devices-dark.webp) | [![Four peripheral battery levels in dark mode · Windows](website/public/images-1.2.0/en/windows-devices-dark.webp)](website/public/images-1.2.0/en/windows-devices-dark.webp) |
@@ -18,7 +18,7 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 <details>
 <summary>Historial y ajustes / History and settings</summary>
 
-| [Español](https://krauser-alv.github.io/radar-bateria/es/#explorar) | [English](https://krauser-alv.github.io/radar-bateria/en/#explorar) |
+| [Español](https://batteryradar.pages.dev/es/#explorar) | [English](https://batteryradar.pages.dev/en/#explorar) |
 | :---: | :---: |
 | **Historial · Windows** | **History · Windows** |
 | [![Sesiones de descarga de los audífonos · Windows](website/public/images-1.2.0/windows-history-light.webp)](website/public/images-1.2.0/windows-history-light.webp) | [![Wireless headset discharge sessions · Windows](website/public/images-1.2.0/en/windows-history-light.webp)](website/public/images-1.2.0/en/windows-history-light.webp) |

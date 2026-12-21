@@ -41,6 +41,7 @@ jobs:
           npm run check
           if [ "$PUBLISH" = "true" ]; then npm run sync -- --strict; fi
           npm run build
+          node scripts/github-redirects.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH: ${{ vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}

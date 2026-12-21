@@ -40,7 +40,7 @@ El comando consulta todas las publicaciones del repositorio oficial y asocia los
 
 La compilación genera `dist/data/latest.json` y `dist/data/releases.json` a partir del mismo catálogo. Ambos declaran `schemaVersion: 1` y `stable` con el identificador semántico de versión. El primero contiene `release` para la versión estable y el segundo `versions` para el historial. Cada publicación incluye `version`, `title`, `url`, `date` (UTC ISO-8601), `preview`, `notes` (tipo y texto) y `assets`. Los archivos incluyen `platform`, `arch`, `format`, `file`, `url`, `bytes` y `sha256` (minúsculas o null cuando no está disponible).
 
-Las rutas de publicación serán `/radar-bateria/data/latest.json` y `/radar-bateria/data/releases.json`. Una revisión del catálogo que retroceda la versión estable o pierda archivos ya publicados se rechaza y conserva la instantánea anterior. Las incorporaciones posteriores de archivos en una publicación existente se sincronizan de forma normal. Estos documentos son metadatos informativos. Un futuro sistema de instalación automática requerirá autenticidad adicional mediante firmas verificadas por el aplicativo.
+Las rutas de publicación son `/data/latest.json` y `/data/releases.json`. Una revisión del catálogo que retroceda la versión estable o pierda archivos ya publicados se rechaza y conserva la instantánea anterior. Las incorporaciones posteriores de archivos en una publicación existente se sincronizan de forma normal. Estos documentos son metadatos informativos. Un futuro sistema de instalación automática requerirá autenticidad adicional mediante firmas verificadas por el aplicativo.
 
 ## Idiomas y capturas
 
@@ -52,14 +52,18 @@ Las rutas de publicación serán `/radar-bateria/data/latest.json` y `/radar-bat
 
 ## Publicación
 
-El flujo `.github/workflows/radar-website.yml` comprueba los cambios y prepara GitHub Pages. La variable de repositorio `RADAR_WEBSITE_PUBLISH` debe habilitarse expresamente cuando se apruebe la publicación. Mientras esté ausente o tenga otro valor, el trabajo de despliegue permanece desactivado.
+La web oficial se publica en [Cloudflare Pages](https://batteryradar.pages.dev/) desde `main`, con el directorio raíz `website`, salida `dist` y el comando siguiente.
 
-Tras esa aprobación, configurar GitHub Pages para usar GitHub Actions. El flujo solo despliega la rama principal o un evento de release cuyo checkout apunta a la rama principal. Admite ejecución manual, cambios de la web, publicación o edición de releases y sincronización periódica. Ante un error de sincronización, la compilación y el despliegue se detienen y la página pública anterior conserva su estado.
+```sh
+npm run sync && RADAR_WEBSITE_BASE=/ RADAR_WEBSITE_URL=https://batteryradar.pages.dev/ npm run build
+```
 
-Para un futuro dominio propio, configurar `RADAR_WEBSITE_BASE` y `RADAR_WEBSITE_URL` durante la compilación. Conservar la barra final en ambos valores.
+Cloudflare sincroniza el catálogo durante cada compilación. Si se publica una versión sin cambios en la rama, vuelve a desplegar el proyecto en Cloudflare para actualizar las descargas.
+
+El flujo `.github/workflows/radar-website.yml` conserva los enlaces de GitHub Pages. Después de validar la web, ejecuta `node scripts/github-redirects.mjs` solo en la copia de GitHub Pages. Este paso sustituye las tres páginas HTML por redirecciones y conserva las imágenes y los catálogos JSON. Mantén activa la variable `RADAR_WEBSITE_PUBLISH=true` para publicar estos cambios.
 
 ## Funciones de seguridad y accesibilidad
 
-Los enlaces de los paquetes se validan contra la ruta exacta del repositorio. El contenido externo se presenta como texto de Vue, sin inyección de HTML. La web utiliza CSP, recursos locales, almacenamiento local para tema e idioma y sin integración de rastreadores. Las notas de privacidad distinguen la aplicación del alojamiento de GitHub.
+Los enlaces de los paquetes se validan contra la ruta exacta del repositorio. El contenido externo se presenta como texto de Vue, sin inyección de HTML. La web utiliza CSP, recursos locales, almacenamiento local para tema e idioma y sin integración de rastreadores. Las notas de privacidad distinguen la aplicación del alojamiento de Cloudflare y las descargas de GitHub.
 
 La navegación, pestañas de imagen y acordeones cuentan con controles semánticos y estados accesibles. Los movimientos de radar respetan la reducción de movimiento y se detienen fuera de pantalla. La verificación automatizada del navegador se debe completar antes de declarar que se alcanza WCAG 2.2 AA o los objetivos Lighthouse.

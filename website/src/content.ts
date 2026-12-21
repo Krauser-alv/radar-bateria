@@ -6,7 +6,7 @@ export const feeds = repository + '/releases'
 export const base = import.meta.env.BASE_URL
 export const screenshotDirectory = (language: Language) =>
   'images-1.2.0/' + (language === 'en' ? 'en/' : '')
-export const site = 'https://krauser-alv.github.io/radar-bateria/'
+export const site = 'https://batteryradar.pages.dev/'
 export const locale = { es: 'es-MX', en: 'en-US' }
 
 const es = {
@@ -87,7 +87,8 @@ const es = {
   privacyItems: ['Almacenamiento local', 'Sin cuenta obligatoria', 'Historial exportable'],
   privacyPolicy: 'Política de privacidad',
   privacyApp: 'La aplicación procesa localmente las lecturas de los dispositivos y guarda el historial en SQLite. Si activas la consulta de actualizaciones, Radar contacta con GitHub para comprobar las versiones disponibles. Tú decides si conservas, exportas o borras esa información.',
-  privacyWeb: 'La web guarda el tema y el idioma en el navegador y la selección de descarga durante la sesión. No incluye rastreadores, anuncios ni cookies propias. Al visitar GitHub Pages o descargar desde GitHub, GitHub recibe los datos normales de la conexión y aplica su propia política.',
+  privacyWeb: 'La web guarda el tema y el idioma en el navegador y la selección de descarga durante la sesión. No incluye rastreadores, anuncios ni cookies propias. Cloudflare aloja la web y GitHub sirve las descargas y los enlaces antiguos. Cada proveedor recibe los datos de conexión de las solicitudes que atiende.',
+  cloudflarePrivacy: 'Política de privacidad de Cloudflare',
   githubPrivacy: 'Política de privacidad de GitHub',
   downloadTitle: 'Descarga Radar de Batería',
   downloadText: 'Elige tu sistema y el formato que mejor se adapte a tu equipo. Las descargas proceden de GitHub Releases.',
@@ -219,7 +220,8 @@ const en: Copy = {
   privacyItems: ['Stored on your device', 'No account required', 'Exportable history'],
   privacyPolicy: 'Privacy policy',
   privacyApp: 'The app processes device readings locally and stores history in SQLite. Optional update checks contact GitHub for available releases. You control whether that information is kept, exported or deleted.',
-  privacyWeb: 'The site stores your theme and language in your browser and remembers your download choice for the session. It includes no trackers, ads or first-party cookies. When you visit GitHub Pages or download from GitHub, GitHub receives standard connection information and applies its own policy.',
+  privacyWeb: 'The site stores your theme and language in your browser and remembers your download choice for the session. It includes no trackers, ads or first-party cookies. Cloudflare hosts the website. GitHub handles downloads and redirects from the previous site. Each provider receives connection information for the requests it serves.',
+  cloudflarePrivacy: 'Cloudflare privacy policy',
   githubPrivacy: 'GitHub privacy statement',
   downloadTitle: 'Download Radar de Batería',
   downloadText: 'Choose your operating system and package format. Downloads come from GitHub Releases.',
