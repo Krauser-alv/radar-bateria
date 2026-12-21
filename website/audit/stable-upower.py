@@ -1,4 +1,4 @@
-"""Private D-Bus fixture for the installed Linux 1.1.0 screenshot audit."""
+"""Private D-Bus fixture for the installed Linux 1.2.0 screenshot audit."""
 import time
 import dbus
 import dbus.service

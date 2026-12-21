@@ -29,10 +29,10 @@ jobs:
       - name: Extraer el DEB oficial verificado
         run: |
           mkdir -p "$RUNNER_TEMP/radar-stable" stable-screens
-          url=https://github.com/Krauser-alv/radar-bateria/releases/download/v1.1.0/Radar-de-Bateria-1.1.0-Linux-x86_64.deb
+          url=https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.0/Radar-de-Bateria-1.2.0-Linux-x86_64.deb
           curl --fail --location --silent --show-error "$url" -o "$RUNNER_TEMP/radar-stable/radar.deb"
-          echo "3ba1e7efd2c83cc7582fdbc16b658a838956dbe1d810194a785e87835693ace0  $RUNNER_TEMP/radar-stable/radar.deb" | sha256sum -c
-          test "$(dpkg-deb -f "$RUNNER_TEMP/radar-stable/radar.deb" Version)" = 1.1.0
+          echo "6f03277f5ae165d036b580870eed51c3d4b704dce2b894984803a73659bade4c  $RUNNER_TEMP/radar-stable/radar.deb" | sha256sum -c
+          test "$(dpkg-deb -f "$RUNNER_TEMP/radar-stable/radar.deb" Version)" = 1.2.0
           dpkg-deb -x "$RUNNER_TEMP/radar-stable/radar.deb" "$RUNNER_TEMP/radar-stable/extracted"
           cp "$RUNNER_TEMP/radar-stable/extracted/usr/bin/volt" "$RUNNER_TEMP/radar-stable/volt"
           node website/audit/stable-linux.mjs "$RUNNER_TEMP/radar-stable/volt" "$PWD/stable-screens" prepare
@@ -53,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: radar-1.1.0-linux-capturas
+          name: radar-1.2.0-linux-capturas
           path: stable-screens/
           retention-days: 7

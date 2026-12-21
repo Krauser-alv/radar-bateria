@@ -17,7 +17,7 @@ if (command==='prepare') {
   await mkdir(directory,{recursive:true})
   await mkdir(data)
   await writeFile(join(data,'settings.json'),JSON.stringify({
-    version:4, tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
+    version:4, language:'es', tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
     shortcut_enabled:false, migrated:true, reduce_motion:true,
   }))
   const db=new DatabaseSync(join(data,'history.sqlite3'))
@@ -96,7 +96,7 @@ try {
     await save('health-'+theme)
     await nav('Ajustes','settings')
     await wait('Boolean(document.querySelector(".settings-details summary"))')
-    assert.equal(await click('.settings-details summary','Historial'),true)
+    assert.equal(await click('.settings-details summary','Datos y almacenamiento'),true)
     assert.equal(await click('button','Abrir historial'),true)
     await wait('document.querySelector(".shell").dataset.view==="history" && Boolean(document.querySelector(".workspace select")?.options.length>1)')
     await run(`(()=>{const list=document.querySelector('.workspace select');const option=[...list.options].find(o=>o.textContent.includes('Audífonos'));if(option){list.value=option.value;list.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
