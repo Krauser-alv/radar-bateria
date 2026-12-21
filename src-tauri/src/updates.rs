@@ -229,20 +229,20 @@ fn fetch() -> Result<Vec<u8>, String> {
 #[cfg(target_os = "linux")]
 fn fetch() -> Result<Vec<u8>, String> {
     use gio::prelude::*;
-    use soup3::prelude::*;
-    let session = soup3::Session::new();
+    use soup::prelude::*;
+    let session = soup::Session::new();
     session.set_timeout(10);
     session.set_user_agent("Radar de Bateria");
-    let message = soup3::Message::new("GET", &format!("https://api.github.com{API_PATH}"))
+    let message = soup::Message::new("GET", &format!("https://api.github.com{API_PATH}"))
         .map_err(|e| e.to_string())?;
-    message.set_flags(soup3::MessageFlags::NO_REDIRECT);
+    message.set_flags(soup::MessageFlags::NO_REDIRECT);
     if let Some(headers) = message.request_headers() {
         headers.append("Accept", "application/vnd.github+json");
     }
     let stream = session
         .send(&message, gio::Cancellable::NONE)
         .map_err(|e| e.to_string())?;
-    if message.status() != soup3::Status::Ok {
+    if message.status() != soup::Status::Ok {
         return Err("HTTP error".into());
     }
     let mut bytes = Vec::new();
