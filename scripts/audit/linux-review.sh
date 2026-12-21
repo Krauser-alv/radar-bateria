@@ -66,7 +66,15 @@ if [ "$mode" = x11 ]; then
   stdbuf -oL xev -name 'Radar Click Probe' -geometry 640x400+0+0 -event button >"$output/x11-click-probe.txt" 2>&1 &
   probe_pid=$!
   for attempt in $(seq 1 25); do
-    if xdotool search --onlyvisible --name '^Radar Click Probe
+    if xdotool search --onlyvisible --name '^Radar Click Probe$' >/dev/null 2>&1; then break; fi
+    sleep .2
+  done
+  xdotool mousemove --sync "$((x + 40))" "$((y + 40))" click 1
+  for attempt in $(seq 1 10); do
+    if grep -q 'ButtonPress event' "$output/x11-click-probe.txt"; then break; fi
+    sleep .2
+  done
+  grep -q 'ButtonPress event' "$output/x11-click-probe.txt"
   stop_app
 elif [ "$mode" = sway ]; then
   export XDG_RUNTIME_DIR="$(mktemp -d)" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman GDK_BACKEND=wayland
@@ -103,53 +111,6 @@ CONF
   swo -t get_outputs >"$output/sway-outputs-after-disable.json"
   jq -e 'all(.[]; .name != "HEADLESS-2" or (.active | not))' "$output/sway-outputs-after-disable.json"
   jq -e '.native_windows == 1 and .panel_open == false and .widgets[0].rows == 4' "$profile/review-hud.json"
-  stop_app
-elif [ "$mode" = weston ]; then
-  export XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=wayland WAYLAND_DISPLAY=radar-wayland
-  chmod 700 "$XDG_RUNTIME_DIR"
-  export DISPLAY=:96
-  Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$output/weston-xvfb.log" 2>&1 &
-  display_pid=$!
-  for i in $(seq 1 20); do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep .5; done
-  weston --backend=x11-backend.so --socket="$WAYLAND_DISPLAY" --width=1280 --height=800 --idle-time=0 >"$output/weston-compositor.log" 2>&1 &
-  compositor_pid=$!
-  for i in $(seq 1 30); do if [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then break; fi; sleep .5; done
-  test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-  start_app weston --review-compact
-  jq -e '.capabilities.session == "wayland" and (.capabilities.layer_shell | not) and (.capabilities.floating | not) and .capabilities.compact and .compact' "$output/weston.json"
-  stop_app
-else
-  echo "Unknown graphics environment: $mode" >&2
-  exit 1
-fi
- >/dev/null 2>&1; then break; fi
-    sleep .2
-  done
-  xdotool mousemove --sync "$((x + 40))" "$((y + 40))" click 1
-  for attempt in $(seq 1 10); do
-    if grep -q 'ButtonPress event' "$output/x11-click-probe.txt"; then break; fi
-    sleep .2
-  done
-  grep -q 'ButtonPress event' "$output/x11-click-probe.txt"
-  stop_app
-elif [ "$mode" = sway ]; then
-  export XDG_RUNTIME_DIR="$(mktemp -d)" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman GDK_BACKEND=wayland
-  chmod 700 "$XDG_RUNTIME_DIR"
-  cat >"$output/sway.conf" <<'CONF'
-output HEADLESS-1 resolution 1280x800
-output * background #171a24 solid_color
-seat seat0 hide_cursor 1000
-CONF
-  sway --config "$output/sway.conf" >"$output/sway.log" 2>&1 & compositor_pid=$!
-  for i in $(seq 1 30); do
-    socket="$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -print -quit)"
-    if [ -n "$socket" ]; then export WAYLAND_DISPLAY="$(basename "$socket")"; break; fi
-    sleep .5
-  done
-  test -n "${WAYLAND_DISPLAY:-}"
-  start_app sway
-  jq -e '.capabilities.session == "wayland" and .capabilities.layer_shell and .capabilities.floating and .capabilities.click_through' "$output/sway.json"
-  grim "$output/sway-hud.png"
   stop_app
 elif [ "$mode" = weston ]; then
   export XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=wayland WAYLAND_DISPLAY=radar-wayland
