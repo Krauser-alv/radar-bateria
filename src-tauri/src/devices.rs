@@ -1,4 +1,6 @@
-pub use crate::device_catalog::{category, samples};
+pub use crate::device_catalog::category;
+#[cfg(not(feature = "custom-protocol"))]
+pub use crate::device_catalog::samples;
 use crate::domain::{Device, Level};
 use std::{
     collections::BTreeMap,

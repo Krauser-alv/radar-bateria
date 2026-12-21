@@ -211,7 +211,7 @@ async function action(kind,value=null){
       if(kind!=='quit' && !await save()) return
       await invoke('action',{kind,value})
       if(kind!=='quit') await sync()
-    } else if(kind==='demo') snapshot.value={...snapshot.value,demo:Number(value)}
+    } else if(import.meta.env.DEV && kind==='demo') snapshot.value={...snapshot.value,demo:Number(value)}
     else if(kind==='edit' || kind==='stop_edit') snapshot.value={...snapshot.value,editing:kind==='edit'}
     else if(kind==='preview_low_battery') showBatteryToast({name:t('ui.dispositivo_de_prueba'),level:{percent:Math.min(profile.value.threshold,10)},preview:true})
     return true

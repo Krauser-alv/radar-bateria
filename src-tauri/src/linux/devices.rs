@@ -1,5 +1,7 @@
 use crate::battery::{ChargeState, InternalReading, InternalScan, SystemCharge};
-pub use crate::device_catalog::{category, samples};
+pub use crate::device_catalog::category;
+#[cfg(not(feature = "custom-protocol"))]
+pub use crate::device_catalog::samples;
 use crate::domain::{Device, Level};
 use gio::glib::{variant::ObjectPath, Variant};
 use gio::{Cancellable, DBusCallFlags, DBusError};

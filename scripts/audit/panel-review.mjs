@@ -65,7 +65,7 @@ try{
  }
  await click('nav button',3)
  await wait(()=>execute('document.querySelector(".shell")?.dataset.view==="settings"'))
- const safety=await execute((() => {
+ const checkSafety=() => {
    const storage=[...document.querySelectorAll('details.settings-details')].find(detail=>detail.querySelector('summary')?.textContent.includes('Data and storage'));
    if (!storage) return null;
    storage.open=true;
@@ -74,7 +74,8 @@ try{
    const retention=Number(storage.querySelector('input[type=number]')?.value);
    [...storage.querySelectorAll('button')].find(button=>button.textContent.includes('Open history')).click();
    return {legacy,retention};
- })())
+ }
+ const safety=await wait(()=>execute('('+checkSafety.toString()+')()'))
  assert.deepEqual(safety,{legacy:true,retention:90})
  const periods=await wait(()=>execute('(()=>{const values=[...document.querySelectorAll(".field-grid select")].at(-1)?.options;return values?.length===7 ? [...values].map(option=>Number(option.value)) : null})()'))
  assert.deepEqual(periods,[7,30,90,180,365,730,0])

@@ -381,6 +381,14 @@ impl Model {
     }
 
     fn rows_at(&self, example: usize, at: u64) -> Vec<Row> {
+        #[cfg(feature = "custom-protocol")]
+        let readings = self.readings();
+        #[cfg(feature = "custom-protocol")]
+        let example = {
+            let _ = example;
+            0
+        };
+        #[cfg(not(feature = "custom-protocol"))]
         let readings = if example > 0 {
             devices::samples(at, example)
         } else {
@@ -1109,6 +1117,7 @@ fn action(
         }
         "bluetooth_settings" => native::open_bluetooth(&window)?,
         "cancel_capture" => state.capture_cancel.store(true, Ordering::Relaxed),
+        #[cfg(not(feature = "custom-protocol"))]
         "demo" => {
             let count = value.and_then(|v| v.parse::<usize>().ok()).unwrap_or(4);
             let mut m = state.model.lock().unwrap();

@@ -1,3 +1,4 @@
+#[cfg(not(feature = "custom-protocol"))]
 use crate::domain::{Device, Level};
 
 pub fn category(name: &str) -> &'static str {
@@ -45,6 +46,7 @@ pub fn category(name: &str) -> &'static str {
     }
 }
 
+#[cfg(not(feature = "custom-protocol"))]
 pub fn samples(at: u64, count: usize) -> Vec<Device> {
     let labels = [
         ("Xbox Wireless Controller", "controller", 76),
