@@ -213,6 +213,9 @@ impl Surface {
             window.set_type_hint(gdk::WindowTypeHint::Utility);
             if capabilities.session == "x11" {
                 window.stick();
+                if capabilities.click_through {
+                    window.input_shape_combine_region(Some(&cairo::Region::create()));
+                }
             }
         }
         let layer_shell = capabilities.layer_shell && !paint.compact;

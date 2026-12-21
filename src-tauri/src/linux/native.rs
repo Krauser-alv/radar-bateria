@@ -179,7 +179,7 @@ pub fn open_data_folder(path: &Path) -> Result<(), String> {
 }
 
 pub fn notify_update(_: &AppHandle, version: &str) {
-    use gio::glib::{variant::ToVariant, Variant};
+    use gio::glib::variant::ToVariant;
     let text = crate::i18n::tr("updates.available").replace("{version}", version);
     tauri::async_runtime::spawn_blocking(move || {
         let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {

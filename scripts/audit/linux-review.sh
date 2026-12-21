@@ -52,6 +52,29 @@ if [ "$mode" = x11 ]; then
   openbox >"$output/openbox.log" 2>&1 & wm_pid=$!
   picom --backend xrender --no-vsync >"$output/picom.log" 2>&1 & compositor_pid=$!
   sleep 2
+  stdbuf -oL xev -name 'Radar Click Probe' -geometry 640x400+0+0 -event button >"$output/x11-click-probe.txt" 2>&1 &
+  probe_pid=$!
+  for attempt in $(seq 1 25); do
+    probe="$(xdotool search --onlyvisible --name '^Radar Click Probe$' | head -n1 || true)"
+    if [ -n "$probe" ]; then break; fi
+    sleep .2
+  done
+  test -n "$probe"
+  xdotool windowmove "$probe" 2 2
+  sleep .4
+  xwininfo -id "$probe" >"$output/x11-probe-window.txt"
+  drop_click() {
+    local count="$1"
+    xdotool mousemove 105 90 click 1
+    xdotool getmouselocation >>"$output/x11-click-target.txt"
+    for attempt in $(seq 1 10); do
+      if [ "$(grep -c 'ButtonPress event' "$output/x11-click-probe.txt" || true)" -ge "$count" ]; then return; fi
+      sleep .2
+    done
+    cat "$output/x11-probe-window.txt" "$output/x11-click-probe.txt" "$output/x11-click-target.txt"
+    return 1
+  }
+  drop_click 1
   start_app x11
   jq -e '.capabilities.session == "x11" and .capabilities.floating and .capabilities.positioning and .capabilities.click_through' "$output/x11.json"
   HUD="$(xdotool search --onlyvisible --name '^Floating indicator$' | head -n1)"
@@ -63,18 +86,7 @@ if [ "$mode" = x11 ]; then
   y="$(awk '/Absolute upper-left Y:/ {print $NF}' "$output/x11-window.txt")"
   test "$x" -eq 16
   test "$y" -eq 16
-  stdbuf -oL xev -name 'Radar Click Probe' -geometry 640x400+0+0 -event button >"$output/x11-click-probe.txt" 2>&1 &
-  probe_pid=$!
-  for attempt in $(seq 1 25); do
-    if xdotool search --onlyvisible --name '^Radar Click Probe$' >/dev/null 2>&1; then break; fi
-    sleep .2
-  done
-  xdotool mousemove --sync "$((x + 40))" "$((y + 40))" click 1
-  for attempt in $(seq 1 10); do
-    if grep -q 'ButtonPress event' "$output/x11-click-probe.txt"; then break; fi
-    sleep .2
-  done
-  grep -q 'ButtonPress event' "$output/x11-click-probe.txt"
+  drop_click 2
   stop_app
 elif [ "$mode" = sway ]; then
   export XDG_RUNTIME_DIR="$(mktemp -d)" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman GDK_BACKEND=wayland

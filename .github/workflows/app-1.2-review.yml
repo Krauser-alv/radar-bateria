@@ -39,13 +39,13 @@ jobs:
           cargo test --locked --manifest-path src-tauri/Cargo.toml
           cargo build --locked --no-default-features --manifest-path src-tauri/Cargo.toml
       - name: X11 con gestor de ventanas y compositor
-        if: success()
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: dbus-run-session -- bash scripts/audit/linux-review.sh x11
       - name: Wayland con Layer Shell (Sway headless)
-        if: success()
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: dbus-run-session -- bash scripts/audit/linux-review.sh sway
       - name: Wayland sin Layer Shell (Weston headless)
-        if: success()
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: dbus-run-session -- bash scripts/audit/linux-review.sh weston
       - name: Panel nativo WebKitGTK (dos idiomas y temas)
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
