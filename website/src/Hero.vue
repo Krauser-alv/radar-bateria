@@ -56,7 +56,7 @@ onUnmounted(()=>observer?.disconnect())
             <RadarPicture image="hero" :alt="t.heroAlt" :theme="theme" priority />
           </a>
           <a class="hero-overlay" href="#explorar" :aria-label="t.hudCaption">
-            <img :src="base + 'images/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" decoding="async">
+            <img :src="base + 'images-1.2.0/windows-overlay.webp'" :alt="t.hudAlt" width="282" height="160" decoding="async">
             <span><span class="live-dot" aria-hidden="true"></span>{{ t.hudCaption }}</span>
           </a>
         </div>

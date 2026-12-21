@@ -45,8 +45,8 @@ Las rutas de publicación serán `/radar-bateria/data/latest.json` y `/radar-bat
 ## Idiomas y capturas
 
 - `src/content.ts` y `src/faq.ts` contienen la redacción española e inglesa. TypeScript comprueba que ambos idiomas tengan las mismas propiedades.
-- `src/release-translations.json` contiene las traducciones inglesas revisadas de 1.0.0 y 1.1.0. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada, se presenta el original con su idioma identificado.
-- `public/images/` contiene capturas reales de los paquetes oficiales 1.1.0 en WebView2 y WebKitGTK, con datos ficticios, y el indicador Win32 de la misma versión. Los recursos utilizan WebP con variantes de tamaño para móviles. La interfaz de las capturas está en español.
+- `src/release-translations.json` contiene las traducciones inglesas revisadas de 1.0.0, 1.1.0 y 1.2.0. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada, se presenta el original con su idioma identificado.
+- `public/images-1.2.0/` contiene capturas reales de los paquetes oficiales 1.2.0 en WebView2 y WebKitGTK con perfiles aislados y datos ficticios. El indicador Win32 se capturó con la compilación de pruebas 1.2.0 porque el modo de demostración está desactivado en producción. Los recursos utilizan WebP con variantes de tamaño para móviles. La interfaz de las capturas está en español.
 - `public/icons/` contiene el logo oficial y el favicon original.
 - Para una actualización pública, reemplazar las capturas solo después de publicar la versión correspondiente. Comprobar visualmente que no muestran nombres, rutas, identificadores ni datos personales.
 
