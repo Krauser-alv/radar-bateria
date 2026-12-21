@@ -31,8 +31,9 @@ use windows_sys::Win32::{
     },
     UI::{
         Controls::Dialogs::{
-            CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR,
-            OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+            CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER,
+            OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
+            OPENFILENAMEW,
         },
         Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
@@ -58,11 +59,18 @@ pub fn hwnd(w: &WebviewWindow) -> Option<HWND> {
     w.hwnd().ok().map(|h| h.0.cast())
 }
 
-pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
-    let title = wide(crate::i18n::tr("native.export_history"));
-    let filter = wide("Archivo CSV (*.csv)\0*.csv\0");
-    let extension = wide("csv");
-    let filename = wide("Radar-de-Bateria-historial.csv");
+fn choose_file(
+    window: &WebviewWindow,
+    title: &str,
+    filter: &str,
+    extension: &str,
+    filename: &str,
+    restore: bool,
+) -> Result<Option<PathBuf>, String> {
+    let title = wide(title);
+    let filter = wide(filter);
+    let extension = wide(extension);
+    let filename = wide(filename);
     let mut buffer = vec![0u16; 32768];
     buffer[..filename.len()].copy_from_slice(&filename);
     let mut dialog = OPENFILENAMEW {
@@ -74,16 +82,34 @@ pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, 
         nMaxFile: buffer.len() as u32,
         lpstrTitle: title.as_ptr(),
         lpstrDefExt: extension.as_ptr(),
-        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        Flags: OFN_EXPLORER
+            | OFN_NOCHANGEDIR
+            | OFN_PATHMUSTEXIST
+            | if restore {
+                OFN_FILEMUSTEXIST
+            } else {
+                OFN_OVERWRITEPROMPT
+            },
         ..Default::default()
     };
-    if unsafe { GetSaveFileNameW(&mut dialog) } == 0 {
+    let selected = unsafe {
+        if restore {
+            GetOpenFileNameW(&mut dialog)
+        } else {
+            GetSaveFileNameW(&mut dialog)
+        }
+    };
+    if selected == 0 {
         let error = unsafe { CommDlgExtendedError() };
         return if error == 0 {
-            Ok(false)
+            Ok(None)
         } else {
             Err(format!(
-                "No se pudo abrir el diálogo de guardado ({error})."
+                "{} ({error}).",
+                crate::i18n::text(
+                    "No se pudo abrir el diálogo de archivos",
+                    "Could not open the file dialog"
+                )
             ))
         };
     }
@@ -91,7 +117,39 @@ pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, 
         .iter()
         .position(|&unit| unit == 0)
         .unwrap_or(buffer.len());
-    let path = PathBuf::from(OsString::from_wide(&buffer[..length]));
+    Ok(Some(PathBuf::from(OsString::from_wide(&buffer[..length]))))
+}
+
+pub fn choose_history_backup(
+    window: &WebviewWindow,
+    restore: bool,
+) -> Result<Option<PathBuf>, String> {
+    choose_file(
+        window,
+        crate::i18n::tr(if restore {
+            "history.restore"
+        } else {
+            "history.backup"
+        }),
+        "SQLite (*.sqlite3)\0*.sqlite3\0",
+        "sqlite3",
+        if restore { "" } else { "Radar-history.sqlite3" },
+        restore,
+    )
+}
+
+pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
+    let Some(path) = choose_file(
+        window,
+        crate::i18n::tr("native.export_history"),
+        "CSV (*.csv)\0*.csv\0",
+        "csv",
+        "Radar-de-Bateria-historial.csv",
+        false,
+    )?
+    else {
+        return Ok(false);
+    };
     let temporary = path.with_file_name(format!(
         ".radar-{}-{}.tmp",
         std::process::id(),
@@ -509,5 +567,31 @@ pub fn startup_error(text: &str) {
             wide(crate::APP_NAME).as_ptr(),
             MB_OK | MB_ICONERROR,
         );
+    }
+}
+
+pub fn open_releases_from_app(app: &AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let window = app.get_webview_window("main");
+    open_releases_link(window.as_ref().and_then(hwnd).unwrap_or(null_mut()))
+}
+pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
+    open_releases_link(hwnd(window).unwrap_or(null_mut()))
+}
+fn open_releases_link(owner: HWND) -> Result<(), String> {
+    let result = unsafe {
+        ShellExecuteW(
+            owner,
+            wide("open").as_ptr(),
+            wide(crate::updates::RELEASES).as_ptr(),
+            null(),
+            null(),
+            1,
+        )
+    };
+    if result as usize <= 32 {
+        Err(crate::i18n::tr("updates.open_failed").into())
+    } else {
+        Ok(())
     }
 }

@@ -21,6 +21,7 @@ type GdkMonitor = *mut gdk::ffi::GdkMonitor;
 /// callbacks registered by the library during the lifetime of the process.
 struct LayerShell {
     _library: libloading::Library,
+    supported: bool,
     init: unsafe extern "C" fn(GtkWindow),
     set_layer: unsafe extern "C" fn(GtkWindow, i32),
     set_monitor: unsafe extern "C" fn(GtkWindow, GdkMonitor),
@@ -39,10 +40,8 @@ impl LayerShell {
             let supported = *library
                 .get::<unsafe extern "C" fn() -> i32>(b"gtk_layer_is_supported\0")
                 .ok()?;
-            if supported() == 0 {
-                return None;
-            }
-            Some(Self {
+            let mut shell = Self {
+                supported: false,
                 init: *library.get(b"gtk_layer_init_for_window\0").ok()?,
                 set_layer: *library.get(b"gtk_layer_set_layer\0").ok()?,
                 set_monitor: *library.get(b"gtk_layer_set_monitor\0").ok()?,
@@ -51,7 +50,9 @@ impl LayerShell {
                 set_exclusive_zone: *library.get(b"gtk_layer_set_exclusive_zone\0").ok()?,
                 set_keyboard_mode: *library.get(b"gtk_layer_set_keyboard_mode\0").ok()?,
                 _library: library,
-            })
+            };
+            shell.supported = supported() != 0;
+            Some(shell)
         }
     }
 
@@ -102,7 +103,8 @@ pub fn capabilities() -> HudCapabilities {
     let backend = display.type_().name();
     let x11 = backend.contains("X11");
     let wayland = backend.contains("Wayland");
-    let layer_shell = wayland && LAYER_SHELL.with(|shell| shell.is_some());
+    let layer_shell =
+        wayland && LAYER_SHELL.with(|shell| shell.as_ref().is_some_and(|s| s.supported));
     let floating = x11 || layer_shell;
     let screen = display.default_screen();
     HudCapabilities {

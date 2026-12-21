@@ -36,6 +36,9 @@ const DAY: u64 = 86400;
 
 impl Query {
     fn cutoff(&self, now: u64) -> u64 {
+        if self.days == 0 {
+            return 0;
+        }
         // Round up to the hour so no expired row can survive in a cache hit.
         now.saturating_sub(u64::from(self.days) * DAY)
             .div_ceil(RETENTION_STEP)
@@ -51,9 +54,13 @@ struct Entry {
 
 impl Entry {
     fn new(version: Version, analysis: trends::Analysis) -> Self {
-        let expires = analysis.first_seen().map_or(u64::MAX, |at| {
-            at / RETENTION_STEP * RETENTION_STEP + u64::from(version.days) * DAY + 1
-        });
+        let expires = if version.days == 0 {
+            u64::MAX
+        } else {
+            analysis.first_seen().map_or(u64::MAX, |at| {
+                at / RETENTION_STEP * RETENTION_STEP + u64::from(version.days) * DAY + 1
+            })
+        };
         Self {
             version,
             expires,

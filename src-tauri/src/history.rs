@@ -20,6 +20,14 @@ extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: *mut c_void) -> c_int;
+    fn sqlite3_backup_init(
+        dest: *mut c_void,
+        dest_name: *const c_char,
+        source: *mut c_void,
+        source_name: *const c_char,
+    ) -> *mut c_void;
+    fn sqlite3_backup_step(backup: *mut c_void, pages: c_int) -> c_int;
+    fn sqlite3_backup_finish(backup: *mut c_void) -> c_int;
     fn sqlite3_prepare_v2(
         db: *mut c_void,
         sql: *const c_char,
@@ -307,6 +315,108 @@ impl History {
         }
     }
 
+    pub fn backup_to(&self, path: &Path, settings: &Settings) -> Result<(), String> {
+        // Reserve a unique file; the SQLite backup API includes committed WAL data.
+        std::fs::File::create_new(path).map_err(|error| error.to_string())?;
+        let result: Result<(), String> = (|| {
+            let destination = Self::connect(path, false)?;
+            let main = c"main";
+            let backup = unsafe {
+                sqlite3_backup_init(destination.db, main.as_ptr(), self.db, main.as_ptr())
+            };
+            if backup.is_null() {
+                return Err(destination.error());
+            }
+            let step = unsafe { sqlite3_backup_step(backup, -1) };
+            let finish = unsafe { sqlite3_backup_finish(backup) };
+            if step != 101 || finish != 0 {
+                return Err(destination.error());
+            }
+            destination.save_preferences(settings)?;
+            destination.query("PRAGMA journal_mode=DELETE")?;
+            drop(destination);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .and_then(|file| file.sync_all())
+                .map_err(|error| error.to_string())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(path);
+        }
+        result
+    }
+
+    pub fn validate_backup(path: &Path) -> Result<(), String> {
+        let invalid = || crate::i18n::tr("history.backup_invalid").to_string();
+        if !path.is_file() {
+            return Err(invalid());
+        }
+        let db = Self::open_reader(path).map_err(|_| invalid())?;
+        db.query("PRAGMA trusted_schema=OFF")
+            .map_err(|_| invalid())?;
+        if db.query("PRAGMA quick_check").map_err(|_| invalid())? != vec![vec!["ok".to_string()]] {
+            return Err(invalid());
+        }
+        let tables = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('readings','device_catalog') ORDER BY name").map_err(|_| invalid())?;
+        if tables
+            != vec![
+                vec!["device_catalog".to_string()],
+                vec!["readings".to_string()],
+            ]
+        {
+            return Err(invalid());
+        }
+        db.query(
+            "SELECT device,name,source,session,at,until,kind,level,charging FROM readings LIMIT 0",
+        )
+        .map_err(|_| invalid())?;
+        db.query("SELECT id,name,category FROM device_catalog LIMIT 0")
+            .map_err(|_| invalid())?;
+        Ok(())
+    }
+
+    pub fn restore_readings(&mut self, path: &Path) -> Result<(), String> {
+        Self::validate_backup(path)?;
+        let source = path
+            .to_str()
+            .ok_or_else(|| crate::i18n::tr("history.backup_invalid").to_string())?;
+        self.query("PRAGMA trusted_schema=OFF")?;
+        self.query(&format!(
+            "ATTACH DATABASE {} AS radar_backup",
+            quote(source)
+        ))?;
+        let result: Result<(), String> = (|| {
+            self.query("BEGIN IMMEDIATE")?;
+            let invalid = self.query("SELECT 1 FROM radar_backup.readings WHERE typeof(device)!='text' OR length(device)>256 OR typeof(name)!='text' OR length(name)>256 OR typeof(source)!='text' OR length(source)>64 OR typeof(session)!='integer' OR session<1 OR typeof(at)!='integer' OR at<0 OR typeof(until)!='integer' OR until<at OR kind NOT IN ('tier','percent') OR typeof(level)!='integer' OR level<0 OR (kind='tier' AND level>3) OR level>100 OR charging NOT IN (0,1) LIMIT 1")?;
+            if !invalid.is_empty() {
+                return Err(crate::i18n::tr("history.backup_invalid").into());
+            }
+            self.query("DELETE FROM readings; INSERT INTO readings(device,name,source,session,at,until,kind,level,charging) SELECT device,name,source,session,at,until,kind,level,charging FROM radar_backup.readings;
+                INSERT OR IGNORE INTO device_catalog(id,name,category) SELECT id,name,category FROM radar_backup.device_catalog WHERE typeof(id)='text' AND length(id)<=256 AND typeof(name)='text' AND length(name)<=256 AND category IN ('controller','mouse','keyboard','headset','other','internal');")?;
+            self.query("COMMIT")?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = self.query("ROLLBACK");
+        }
+        let detached = self.query("DETACH DATABASE radar_backup");
+        result?;
+        detached?;
+        self.active.clear();
+        self.seq = self
+            .query("SELECT COALESCE(MAX(session),0)+1 FROM readings")?
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1);
+        self.health_revision += 1;
+        self.health_versions.clear();
+        self.health_version_floor = self.health_revision;
+        self.health_erase_epoch = self.health_revision;
+        Ok(())
+    }
+
     pub fn load_preferences(&self) -> Result<Option<Settings>, String> {
         self.query("SELECT json FROM preferences WHERE id=1")?
             .first()
@@ -325,7 +435,7 @@ impl History {
     }
 
     pub fn record(&mut self, devices: &[Device], now: u64, retention: u16) -> Result<(), String> {
-        if now.saturating_sub(self.cleaned) >= 3600 {
+        if retention != 0 && now.saturating_sub(self.cleaned) >= 3600 {
             self.query(&format!(
                 "DELETE FROM readings WHERE until < {}",
                 now.saturating_sub(u64::from(retention) * 86400)
@@ -1003,6 +1113,55 @@ mod tests {
         }
         drop(history);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn unlimited_history_and_backup_restore_preserve_data() {
+        let at = 100;
+        let device = Device {
+            id: "backup-test".into(),
+            name: "Name Ω".into(),
+            category: "mouse".into(),
+            source: "ble".into(),
+            connection: "simulation".into(),
+            level: Level::Percent(80),
+            charging: false,
+            at,
+        };
+        let mut source = History::open(Path::new(":memory:")).unwrap();
+        source.remember_device(&KnownDevice::from(&device)).unwrap();
+        source.record(std::slice::from_ref(&device), at, 0).unwrap();
+        source.record(&[], at + 366 * 86400, 0).unwrap();
+        assert_eq!(source.view(None, 0).unwrap().points.len(), 1);
+        let settings = Settings::default();
+        let backup = crate::backup::unique_path(&std::env::temp_dir(), "radar-test-backup");
+        source.backup_to(&backup, &settings).unwrap();
+        let mut target = History::open(Path::new(":memory:")).unwrap();
+        let mut original = device.clone();
+        original.id = "original".into();
+        target.record(&[original], at, 0).unwrap();
+        target
+            .save_preferences(&Settings {
+                retention: 30,
+                ..settings.clone()
+            })
+            .unwrap();
+        target.restore_readings(&backup).unwrap();
+        let restored = target.view(None, 0).unwrap();
+        assert_eq!(restored.points.len(), 1);
+        assert_eq!(restored.points[0].name, "Name Ω");
+        assert_eq!(target.load_preferences().unwrap().unwrap().retention, 30);
+        assert!(target
+            .known_devices()
+            .unwrap()
+            .iter()
+            .any(|d| d.id == "backup-test"));
+        let malformed = crate::backup::unique_path(&std::env::temp_dir(), "radar-invalid-backup");
+        std::fs::write(&malformed, b"invalid").unwrap();
+        assert!(target.restore_readings(&malformed).is_err());
+        assert_eq!(target.view(None, 0).unwrap().points.len(), 1);
+        std::fs::remove_file(backup).unwrap();
+        std::fs::remove_file(malformed).unwrap();
     }
 
     #[test]

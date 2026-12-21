@@ -245,6 +245,7 @@ impl Profile {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    pub check_updates: bool,
     pub language: crate::i18n::Preference,
     pub version: u8,
     pub enabled: bool,
@@ -280,6 +281,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 4,
+            check_updates: false,
             language: crate::i18n::Preference::default(),
             enabled: true,
             active: "gaming".into(),
@@ -311,7 +313,7 @@ impl Default for Settings {
             poll_devices_secs: 30,
             bluetooth: true,
             history: true,
-            retention: 90,
+            retention: 0,
             migrated: false,
         }
     }
@@ -365,7 +367,7 @@ impl Settings {
             && (10..=60).contains(&self.poll_devices_secs)
             && self.device_order.len() <= 256
             && self.device_order.iter().all(|id| safe(id, 256))
-            && (7..=365).contains(&self.retention)
+            && (self.retention == 0 || (7..=365).contains(&self.retention))
             && (self.shortcut.is_empty() || shortcut(&self.shortcut).is_some());
         valid
             .then_some(())

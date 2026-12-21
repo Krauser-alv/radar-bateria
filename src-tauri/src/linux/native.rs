@@ -64,25 +64,71 @@ pub fn screens(_: &AppHandle) -> Vec<Screen> {
     crate::hud::screens()
 }
 
-pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
+fn choose_file(
+    window: &WebviewWindow,
+    title: &str,
+    filename: &str,
+    restore: bool,
+) -> Result<Option<std::path::PathBuf>, String> {
     let parent = window.gtk_window().map_err(|error| error.to_string())?;
     let dialog = gtk::FileChooserDialog::builder()
-        .title(crate::i18n::tr("native.save_history"))
+        .title(title)
         .transient_for(&parent)
         .modal(true)
-        .action(gtk::FileChooserAction::Save)
+        .action(if restore {
+            gtk::FileChooserAction::Open
+        } else {
+            gtk::FileChooserAction::Save
+        })
         .build();
     dialog.add_buttons(&[
         (crate::i18n::tr("ui.cancelar"), gtk::ResponseType::Cancel),
-        (crate::i18n::tr("native.save"), gtk::ResponseType::Accept),
+        (
+            if restore {
+                crate::i18n::tr("history.restore")
+            } else {
+                crate::i18n::tr("native.save")
+            },
+            gtk::ResponseType::Accept,
+        ),
     ]);
-    dialog.set_do_overwrite_confirmation(true);
-    dialog.set_current_name("historial-radar.csv");
+    if !restore {
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name(filename);
+    }
     let path = (dialog.run() == gtk::ResponseType::Accept)
         .then(|| dialog.filename())
         .flatten();
     dialog.close();
-    let Some(path) = path else { return Ok(false) };
+    Ok(path)
+}
+
+pub fn choose_history_backup(
+    window: &WebviewWindow,
+    restore: bool,
+) -> Result<Option<std::path::PathBuf>, String> {
+    choose_file(
+        window,
+        crate::i18n::tr(if restore {
+            "history.restore"
+        } else {
+            "history.backup"
+        }),
+        "Radar-history.sqlite3",
+        restore,
+    )
+}
+
+pub fn save_history_csv(window: &WebviewWindow, contents: &str) -> Result<bool, String> {
+    let Some(path) = choose_file(
+        window,
+        crate::i18n::tr("native.save_history"),
+        "historial-radar.csv",
+        false,
+    )?
+    else {
+        return Ok(false);
+    };
     fs::write(path, contents).map_err(|error| error.to_string())?;
     Ok(true)
 }
@@ -113,4 +159,13 @@ pub fn fullscreen() -> bool {
 }
 pub fn startup_error(text: &str) {
     eprintln!("{text}");
+}
+
+pub fn open_releases_from_app(_: &AppHandle) -> Result<(), String> {
+    gio::AppInfo::launch_default_for_uri(crate::updates::RELEASES, None::<&gio::AppLaunchContext>)
+        .map_err(|error| error.to_string())
+}
+pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
+    use tauri::Manager;
+    open_releases_from_app(window.app_handle())
 }

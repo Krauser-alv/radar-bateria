@@ -1,6 +1,7 @@
 <script setup>
 import {t,systemLanguage} from './i18n.js'
-import {computed} from 'vue'
+import {computed,ref} from 'vue'
+import {invoke} from '@tauri-apps/api/core'
 import {version} from '../package.json'
 import {ChevronDown,Monitor,Move} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
@@ -24,6 +25,14 @@ const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
 const position=computed(()=>props.profile.positions[placementKey.value] ?? props.profile.positions.group ?? defaultPlace)
 const corners=computed(()=>[['near','near',t('ui.superior_izquierda')],['far','near',t('ui.superior_derecha')],['near','far',t('ui.inferior_izquierda')],['far','far',t('ui.inferior_derecha')]])
 const sizeOptions=[80,100,125,150].map(n=>[n,n+' %'])
+const backupBusy=ref(false),backupDialog=ref(null),backupStatus=ref('')
+async function manageBackup(restore){
+  backupBusy.value=true
+  backupStatus.value=''
+  try { if(await invoke('history_backup',{restore})) backupStatus.value=t(restore?'history.restored':'history.backup_saved') }
+  catch(error){backupStatus.value=String(error)}
+  finally{backupBusy.value=false}
+}
 
 
 function moveWidget(id,on){
@@ -201,6 +210,14 @@ function setNumber(object,key,event,min,max){
       </template>
       <h2 class="group-label">{{t('ui.ayuda')}}</h2>
       <section class="card settings-card">
+        <SettingRow v-if="native" :title="t('updates.auto')" :hint="t('updates.auto_hint')"><SwitchControl v-model="settings.check_updates" :label="t('updates.auto')"/></SettingRow>
+        <SettingRow v-if="native" :title="t('updates.check')">
+          <button :disabled="snapshot.updates?.checking" @click="action('check_updates')">{{t(snapshot.updates?.checking?'ui.comprobando':'updates.check')}}</button>
+        </SettingRow>
+        <div v-if="snapshot.updates?.available || snapshot.updates?.checked || snapshot.updates?.failed" class="settings-row">
+          <span role="status">{{snapshot.updates?.available?t('updates.available',{version:snapshot.updates.available}):snapshot.updates?.failed?t('updates.failed'):t('updates.current')}}</span>
+          <button v-if="snapshot.updates?.available" @click="action('open_releases')">{{t('updates.releases')}}</button>
+        </div>
         <SettingRow :title="t('ui.buscar_problemas')" :hint="t('ui.repite_la_deteccion_y_comprueba_las_lecturas_de_tus_dispositivos')">
           <button :disabled="searching" @click="$emit('check-device')">{{searching?t('ui.comprobando'):t('ui.comprobar')}}</button>
         </SettingRow>
@@ -211,14 +228,26 @@ function setNumber(object,key,event,min,max){
           <summary>{{t('ui.historial')}} <ChevronDown :size="14"/></summary>
           <div class="settings-detail-body">
             <label class="check-line"><input type="checkbox" v-model="settings.history"/> {{t('ui.guardar_lecturas_de_bateria')}}</label>
-            <label class="field">{{t('ui.retencion_dias')}}<input type="number" min="7" max="365" :value="settings.retention" @change="setNumber(settings,'retention',$event,7,365)"/></label>
+            <label class="check-line"><input type="checkbox" :checked="settings.retention===0" @change="settings.retention=$event.target.checked?0:90"/> {{t('history.keep_forever')}}</label>
+            <label v-if="settings.retention!==0" class="field">{{t('ui.retencion_dias')}}<input type="number" min="7" max="365" :value="settings.retention" @change="setNumber(settings,'retention',$event,7,365)"/></label>
             <button @click="$emit('open-history')">{{t('ui.abrir_historial')}}</button>
+            <p v-if="native" class="muted">{{t('history.backup_hint')}}</p>
+            <div v-if="native" class="actions">
+              <button :disabled="backupBusy || !snapshot.diagnostic?.sqlite" @click="manageBackup(false)">{{t('history.backup')}}</button>
+              <button :disabled="backupBusy || !snapshot.diagnostic?.sqlite" @click="backupDialog.showModal()">{{t('history.restore')}}</button>
+            </div>
+            <p v-if="backupStatus" role="status">{{backupStatus}}</p>
           </div>
         </details>
       </section>
 
     </div>
   </div>
+  <dialog ref="backupDialog" class="history-confirmation" aria-labelledby="backup-title">
+    <h2 id="backup-title">{{t('history.restore')}}</h2>
+    <p>{{t('history.restore_hint')}}</p>
+    <div class="actions"><button autofocus @click="backupDialog.close()">{{t('ui.cancelar')}}</button><button class="confirm-delete" @click="backupDialog.close();manageBackup(true)">{{t('history.restore_confirm')}}</button></div>
+  </dialog>
   <footer class="settings-footer">
     <div>
       <h2>{{t('ui.acerca_de')}}</h2>

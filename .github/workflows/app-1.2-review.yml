@@ -6,7 +6,7 @@ on:
       - 'src/**'
       - 'src-tauri/**'
       - 'test/**'
-      - 'scripts/audit/linux-review.sh'
+      - 'scripts/audit/**'
       - '.github/workflows/app-1.2-review.yml'
       - 'package*.json'
   workflow_dispatch:
@@ -28,7 +28,7 @@ jobs:
       - name: Dependencias GTK y entornos gráficos
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsqlite3-dev upower libgtk-layer-shell0 xvfb x11-utils xdotool openbox picom imagemagick sway grim weston jq
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsqlite3-dev upower libgtk-layer-shell0 xvfb x11-utils xdotool openbox picom imagemagick sway grim weston jq webkit2gtk-driver dbus-x11
       - name: Pruebas y compilación sin paquete
         run: |
           npm ci
@@ -46,6 +46,11 @@ jobs:
       - name: Wayland sin Layer Shell (Weston headless)
         if: success()
         run: dbus-run-session -- bash scripts/audit/linux-review.sh weston
+      - name: Panel nativo WebKitGTK (dos idiomas y temas)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo install tauri-driver --locked --version 2.0.6
+          xvfb-run -a -s '-screen 0 1920x1080x24' dbus-run-session -- bash scripts/audit/panel-review.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

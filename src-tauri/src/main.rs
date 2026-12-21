@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod backup;
 mod battery;
 mod device_catalog;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
@@ -21,6 +22,7 @@ mod review;
 #[cfg(test)]
 mod simulated_tests;
 mod storage;
+mod updates;
 
 use domain::{Axis, Device, KnownDevice, Placement, Profile, Settings};
 use geometry::Screen;
@@ -768,6 +770,7 @@ fn edit(app: &AppHandle) {
 struct Snapshot {
     settings: Settings,
     system_language: &'static str,
+    updates: updates::View,
     revision: u64,
     devices: Vec<Device>,
     internal_devices: Vec<Device>,
@@ -804,7 +807,7 @@ struct Diagnostic {
     upower_error: Option<&'static str>,
 }
 #[tauri::command]
-fn snapshot(state: State<Shared>) -> Snapshot {
+fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot {
     let m = state.model.lock().unwrap();
     let time = now();
     let mut devices: Vec<_> = m
@@ -835,6 +838,7 @@ fn snapshot(state: State<Shared>) -> Snapshot {
     Snapshot {
         settings: m.settings.clone(),
         system_language: i18n::system_language(),
+        updates: updates.view(),
         revision: m.revision,
         devices,
         internal_devices: m
@@ -991,6 +995,7 @@ fn preferences(
     if new_rev.1 {
         refresh_native_language(app);
     }
+    updates::maybe_check(app);
     changed(app);
     Ok(new_rev.0)
 }
@@ -1068,6 +1073,8 @@ fn action(
         "edit" => edit(app),
         "stop_edit" => stop_edit(app),
         "toggle" => toggle(app),
+        "check_updates" => updates::request(app, true),
+        "open_releases" => native::open_releases(&window)?,
         #[cfg(target_os = "linux")]
         "compact_indicator" => {
             let mut model = state.model.lock().unwrap();
@@ -1096,6 +1103,9 @@ fn action(
             );
             drop(model);
             changed(app);
+        }
+        "updates" => {
+            let _ = native::open_releases_from_app(app);
         }
         "quit" => panel::request(app, panel::Departure::Quit),
         _ => return Err(i18n::tr("native.unknown_action").into()),
@@ -1344,6 +1354,13 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu.append(&MenuItem::with_id(
         app,
+        "updates",
+        i18n::tr("updates.releases"),
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
         "quit",
         i18n::tr("native.quit_app"),
         true,
@@ -1368,6 +1385,18 @@ fn refresh_native_language(app: &AppHandle) {
                     if let Some(item) = item.as_menuitem() {
                         let _ = item.set_text(i18n::tr(key));
                     }
+                }
+            }
+        }
+        if let Some(menu) = handle.try_state::<TrayMenu>() {
+            if let Some(item) = menu.0.get("updates") {
+                if let Some(item) = item.as_menuitem() {
+                    let available = handle.state::<updates::Updates>().view().available;
+                    let text = available.map_or_else(
+                        || i18n::tr("updates.releases").to_owned(),
+                        |version| i18n::tr("updates.available").replace("{version}", &version),
+                    );
+                    let _ = item.set_text(text);
                 }
             }
         }
@@ -1702,6 +1731,9 @@ fn workers(app: &AppHandle) {
                 350
             };
             drop(m);
+            if publish {
+                updates::maybe_check(&handle);
+            }
             if publish || tick_due {
                 let app = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
@@ -1726,6 +1758,7 @@ fn main() {
     let activation = instance.signal;
     let result = tauri::Builder::default()
         .manage(panel::Lifecycle::default())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             card_history,
@@ -1737,7 +1770,8 @@ fn main() {
             history_view,
             health_view::battery_health,
             history_action,
-            export_history_csv
+            export_history_csv,
+            backup::history_backup
         ])
         .setup(move |app| {
             let portable = std::env::args().any(|argument| argument == "--portable");

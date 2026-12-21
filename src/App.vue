@@ -306,6 +306,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
       </div>
       <p v-if="error || snapshot.message || snapshot.diagnostic?.upower_error" class="feedback error" role="alert">{{error || snapshot.message || snapshot.diagnostic?.upower_error}}</p>
       <p v-if="notice" class="feedback" role="status">{{notice}}</p>
+      <div v-if="snapshot.updates?.available && page!=='settings'" class="feedback" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button @click="page='settings'">{{t('updates.releases')}}</button></div>
       <DevicesView v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"

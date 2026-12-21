@@ -80,7 +80,11 @@ CONF
 elif [ "$mode" = weston ]; then
   export XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=wayland WAYLAND_DISPLAY=radar-wayland
   chmod 700 "$XDG_RUNTIME_DIR"
-  weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --width=1280 --height=800 --idle-time=0 >"$output/weston.log" 2>&1 &
+  export DISPLAY=:96
+  Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$output/weston-xvfb.log" 2>&1 &
+  display_pid=$!
+  for i in $(seq 1 20); do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep .5; done
+  weston --backend=x11-backend.so --socket="$WAYLAND_DISPLAY" --width=1280 --height=800 --idle-time=0 >"$output/weston-compositor.log" 2>&1 &
   compositor_pid=$!
   for i in $(seq 1 30); do if [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then break; fi; sleep .5; done
   test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"

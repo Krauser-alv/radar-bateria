@@ -1,5 +1,5 @@
 {
   "identifier": "panel",
   "windows": ["main"],
-  "permissions": ["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-start-dragging","core:window:allow-internal-toggle-maximize","core:window:allow-toggle-maximize","core:window:allow-is-maximized","core:window:allow-is-minimized","core:window:allow-minimize","core:window:allow-close","allow-snapshot","allow-preferences","allow-migrate","allow-action","allow-history-view","allow-history-action","allow-export-history-csv","allow-card-history","allow-battery-health","allow-panel-lifecycle"]
+  "permissions": ["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-start-dragging","core:window:allow-internal-toggle-maximize","core:window:allow-toggle-maximize","core:window:allow-is-maximized","core:window:allow-is-minimized","core:window:allow-minimize","core:window:allow-close","allow-snapshot","allow-preferences","allow-migrate","allow-action","allow-history-view","allow-history-action","allow-export-history-csv","allow-history-backup","allow-card-history","allow-capture-hid","allow-battery-health","allow-panel-lifecycle"]
 }
