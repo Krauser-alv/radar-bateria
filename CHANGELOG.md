@@ -1,5 +1,15 @@
 # Cambios / Changelog
 
+## 1.2.1 · Dispositivos y lecturas
+
+- Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar.
+- Radar identifica el origen de la lectura, incluido UPower en Linux. Un 100 % indica carga completa. La autonomía se estima a partir del historial y el desgaste requiere datos de capacidad.
+- En Windows, la búsqueda manual vuelve a consultar los servicios Bluetooth compatibles.
+
+### Web y actualización
+- La web cambia de idioma sin recargar y reúne seis preguntas frecuentes.
+- Antes de actualizar, respalda los datos y cierra Radar. Conserva la misma edición y, si usas el portátil, la carpeta app/Volt-data. Linux sigue en fase experimental.
+
 ## 1.2.0 · Experiencia multiplataforma
 
 - Interfaz en español, inglés o idioma del sistema, con preferencias persistentes y traducción de panel, bandeja y mensajes nativos.

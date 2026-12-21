@@ -1,4 +1,26 @@
 {
+  "1.2.1": {
+    "sourceTitle": "Radar de Batería 1.2.1 · Dispositivos y lecturas",
+    "title": "Radar de Batería 1.2.1 · Devices and readings",
+    "source": [
+      "Dispositivos y lecturas",
+      "Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar.",
+      "Radar identifica el origen de la lectura, incluido UPower en Linux. Un 100 % indica carga completa. La autonomía se estima a partir del historial y el desgaste requiere datos de capacidad.",
+      "En Windows, la búsqueda manual vuelve a consultar los servicios Bluetooth compatibles.",
+      "Web y actualización",
+      "La web cambia de idioma sin recargar y reúne seis preguntas frecuentes.",
+      "Antes de actualizar, respalda los datos y cierra Radar. Conserva la misma edición y, si usas el portátil, la carpeta app/Volt-data. Linux sigue en fase experimental."
+    ],
+    "notes": [
+      "Devices and readings",
+      "Add all tracks newly detected compatible devices at once. Use Show again to restore individual hidden devices.",
+      "Radar identifies the reading source, including UPower on Linux. A 100% reading means fully charged. Runtime estimates use your history and measuring wear requires capacity data.",
+      "On Windows, a manual scan checks for compatible Bluetooth services again.",
+      "Website and updates",
+      "Switch languages without reloading the website and browse six frequently asked questions.",
+      "Back up your data and close Radar before updating. Keep using the same edition and preserve app/Volt-data for portable installations. Linux remains experimental."
+    ]
+  },
   "1.2.0": {
     "sourceTitle": "Radar de Batería 1.2.0 · Experiencia multiplataforma",
     "title": "Radar de Batería 1.2.0 · Cross-platform experience",

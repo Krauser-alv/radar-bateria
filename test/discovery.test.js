@@ -79,3 +79,19 @@ test('bulk add uses only new compatible identities, including zero and distinct 
   assert.deepEqual(addable.map(d=>d.id),['a','b'])
   assert.deepEqual(discoveryGroups({devices},settings(null)).addable,[])
 })
+
+test('Linux UPower readings exclude hidden, duplicate HID and internal devices from Add all',()=>{
+  const keyboard=row('upower:k','upower','bluetooth',{percent:100})
+  const headset=row('upower:h','upower','usb',{percent:81})
+  const hidden={...keyboard,id:'upower:hidden'}
+  const alias=row('hid:k','linux_hid','usb','unknown',{related_id:keyboard.id})
+  const devices=[keyboard,headset,hidden,{...keyboard,id:'BAT0',category:'internal'}]
+  const snapshot={devices,discovery:[alias]}
+  const prefs=settings([hidden.id],{[hidden.id]:{hidden:true}})
+  const groups=discoveryGroups(snapshot,prefs)
+  assert.deepEqual(groups.addable.map(d=>d.id),[keyboard.id,headset.id])
+  assert.ok(groups.compatible.some(d=>d.id===hidden.id && d.hidden))
+  assert.equal(groups.other.length,0)
+  prefs.tracked.push(keyboard.id,headset.id)
+  assert.deepEqual(discoveryGroups(snapshot,prefs).addable,[])
+})
