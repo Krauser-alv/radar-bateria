@@ -1,0 +1,73 @@
+name: Auditoría aislada de Radar Website
+
+on:
+  push:
+    branches: [feature/website]
+    paths:
+      - 'website/src/**'
+      - 'website/public/**'
+      - 'website/scripts/**'
+      - 'website/audit/browser.mjs'
+      - 'website/audit/serve.mjs'
+      - 'website/package*.json'
+      - '.github/workflows/website-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Compilación y pruebas unitarias
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+      - name: Instalar herramientas de navegador fuera de la web
+        run: |
+          mkdir -p "$RUNNER_TEMP/radar-audit"
+          npm install --prefix "$RUNNER_TEMP/radar-audit" --no-save playwright@1.66.1 axe-core@4.14.1 lighthouse@13.9.1
+          "$RUNNER_TEMP/radar-audit/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+      - name: Auditoría de navegadores y Lighthouse
+        env:
+          RADAR_AUDIT_MODULES: ${{ runner.temp }}/radar-audit
+          RADAR_AUDIT_OUTPUT: ${{ github.workspace }}/website-audit-results
+        run: |
+          mkdir -p "$RADAR_AUDIT_OUTPUT"
+          node audit/serve.mjs >"$RADAR_AUDIT_OUTPUT/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl --fail --silent --compressed http://127.0.0.1:4180/radar-bateria/data/latest.json >"$RADAR_AUDIT_OUTPUT/latest.json"; then break; fi
+            sleep 1
+          done
+          browser_status=0
+          for engine in chromium firefox webkit; do
+            RADAR_ENGINES="$engine" RADAR_AUDIT_OUTPUT="$RADAR_AUDIT_OUTPUT/$engine" node audit/browser.mjs || browser_status=1
+          done
+          export CHROME_PATH="$(node -p "require('$RADAR_AUDIT_MODULES/node_modules/playwright-core').chromium.executablePath()")"
+          for mode in desktop mobile; do
+            options=()
+            if [ "$mode" = desktop ]; then options+=(--preset=desktop); fi
+            node "$RADAR_AUDIT_MODULES/node_modules/lighthouse/cli/index.js" http://127.0.0.1:4180/radar-bateria/es/ --only-categories=performance,accessibility,best-practices,seo --chrome-flags="--headless --no-sandbox" --output=json --output-path="$RADAR_AUDIT_OUTPUT/lighthouse-$mode.json" --quiet "${options[@]}"
+          done
+          exit "$browser_status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-website-review
+          path: website-audit-results/
+          retention-days: 7

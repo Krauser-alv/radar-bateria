@@ -1,0 +1,100 @@
+{
+  "1.2.0": {
+    "sourceTitle": "Radar de Batería 1.2.0 · Experiencia multiplataforma",
+    "title": "Radar de Batería 1.2.0 · Cross-platform experience",
+    "source": [
+      "Experiencia multiplataforma",
+      "Elige español, inglés o el idioma del sistema. Radar aplica la preferencia al panel, la bandeja y los mensajes nativos.",
+      "Añadir dispositivo busca accesorios Bluetooth y receptores USB compatibles. La lectura automática reciente tiene prioridad sobre un nivel anotado a mano, salvo que elijas el modo manual permanente.",
+      "Linux incorpora un indicador nativo para X11 y Wayland con Layer Shell. Si el escritorio no permite la superposición, puedes usar la vista compacta.",
+      "Consulta y exporta todo el historial. Las instalaciones nuevas conservan las lecturas indefinidamente. Al actualizar se respeta el límite anterior. Puedes cambiarlo en Datos y almacenamiento.",
+      "Crea respaldos y restaura el historial o también los ajustes compatibles. Radar verifica una copia antes de migrar la base de datos.",
+      "Activa los avisos opcionales de nuevas versiones para tu distribución. Tú decides cuándo descargar.",
+      "Descargas",
+      "Windows 10 y 11 x64 con WebView2. Elige Setup.exe para instalar, Portable.exe para extraer o Portable.zip para descomprimir.",
+      "Linux x86-64 experimental. DEB para Debian y Ubuntu, RPM para Fedora o AppImage con permiso de ejecución. Las lecturas automáticas dependen de UPower y del dispositivo. El atajo global y XInput siguen disponibles en Windows.",
+      "Cierra Radar y respalda tus datos antes de actualizar. Si usas el portátil, conserva app/Volt-data y extrae el paquete completo junto al lanzador. La edición instalada usa una ubicación diferente.",
+      "Huellas de Windows · Huellas de Linux",
+      "English changelog · Compatibilidad · Créditos de Battery Hub"
+    ],
+    "notes": [
+      "Cross-platform experience",
+      "Choose Spanish, English or the system language for the dashboard, tray and native messages.",
+      "Add device finds Bluetooth accessories and compatible USB receivers. A recent automatic reading takes priority over a manually entered value unless you choose permanent manual mode.",
+      "Linux gains a native overlay for X11 and Wayland with Layer Shell. A compact view is available when the desktop does not support overlays.",
+      "Browse and export your entire history. New installations keep readings indefinitely. Updates preserve your previous retention limit. You can change it in Data and storage.",
+      "Back up and restore history alone or include compatible settings. Radar verifies a backup before migrating the database.",
+      "Enable optional updates for your distribution. You decide when to download.",
+      "Downloads",
+      "Windows 10 and 11 x64 with WebView2. Choose Setup.exe to install, Portable.exe to extract or Portable.zip to unpack manually.",
+      "Experimental Linux x86-64. DEB for Debian and Ubuntu, RPM for Fedora or AppImage with execute permission. Automatic readings depend on UPower and the device. The global shortcut and XInput remain available on Windows.",
+      "Close Radar and back up your data before updating. For portable installations, keep app/Volt-data and extract the complete package next to the launcher. The installed edition stores data separately.",
+      "Windows checksums · Linux checksums",
+      "English changelog · Compatibility · Battery Hub credits"
+    ]
+  },
+  "1.1.0": {
+    "sourceTitle": "Radar de Batería 1.1.0 · Salud y autonomía",
+    "title": "Radar de Batería 1.1.0 · Battery health and runtime",
+    "source": [
+      "Salud y autonomía",
+      "Consulta la batería interna del equipo por separado de los periféricos. Cuando el sistema informa la capacidad actual a carga completa y la de diseño, Radar puede estimar el desgaste.",
+      "Revisa la autonomía estimada, el tramo observado y la tendencia de descarga. En mandos XInput se comparan los tiempos entre niveles. Las estimaciones dependen del historial disponible y del uso.",
+      "En Linux se aprovechan los cambios de UPower para actualizar la carga del equipo. También se ajustaron la tipografía y el selector de iconos.",
+      "Descargas",
+      "Windows 10 y 11 x64 · Ejecuta el instalador Setup.exe. Se requiere WebView2. Para usar el portátil, extrae Portable.zip o ejecuta Portable.exe en una carpeta escribible y abre Radar de Batería.exe. Para actualizar desde 1.0.0, cierra Radar, respalda app/Volt-data y extrae los archivos en la carpeta que contiene el lanzador. El instalador utiliza otra ubicación.",
+      "Linux x86-64 experimental · DEB para Debian y Ubuntu, RPM para Fedora o AppImage con permiso de ejecución. Requiere UPower para leer las baterías. La compatibilidad con equipos y periféricos físicos puede variar. El indicador flotante y XInput siguen siendo exclusivos de Windows.",
+      "Las sumas SHA-256 están en SHA256SUMS.txt (instalador de Windows), SHA256SUMS-Portable.txt (portátiles) y SHA256SUMS-Linux.txt (Linux).",
+      "Créditos y licencia de Battery Hub · Licencias de terceros"
+    ],
+    "notes": [
+      "Battery health and runtime",
+      "View your computer’s internal battery separately from peripherals. When the system reports current full-charge capacity and design capacity, Radar can estimate battery wear.",
+      "Review estimated runtime, the observed discharge interval and discharge trends. For XInput controllers, Radar compares the time between battery levels. Estimates depend on available history and usage.",
+      "On Linux, Radar uses UPower change notifications to update system battery charge. Typography and the icon picker have also been refined.",
+      "Downloads",
+      "Windows 10 and 11 x64 · Run Setup.exe. WebView2 is required. For the portable edition, extract Portable.zip or run Portable.exe into a writable folder and open Radar de Batería.exe. To update from 1.0.0, close Radar, back up app/Volt-data and extract the new files into the folder containing the launcher. The installer uses a separate data location.",
+      "Experimental Linux x86-64 · DEB for Debian and Ubuntu, RPM for Fedora, or an executable AppImage. UPower is required to read batteries. Compatibility with physical computers and peripherals may vary. The floating overlay and XInput remain exclusive to Windows.",
+      "SHA-256 checksums are available in SHA256SUMS.txt (Windows installer), SHA256SUMS-Portable.txt (portable editions), and SHA256SUMS-Linux.txt (Linux).",
+      "Battery Hub credits and license · Third-party licenses"
+    ]
+  },
+  "1.0.0": {
+    "sourceTitle": "Radar de Batería 1.0.0",
+    "title": "Radar de Batería 1.0.0",
+    "source": [
+      "Primera publicación independiente de Radar de Batería para Windows 10 y 11 x64.",
+      "Setup.exe instala Radar para tu cuenta de Windows.",
+      "Portable.zip contiene el lanzador y la aplicación. Extrae el ZIP completo.",
+      "Portable.exe extrae el mismo paquete en la carpeta que elijas. Abre Radar de Batería.exe al terminar.",
+      "Se verificaron el arranque aislado de los tres paquetes y la persistencia al reabrir el ZIP. Los ejecutables de Radar se distribuyen sin firma Authenticode. SHA256SUMS.txt contiene sus huellas.",
+      "La comparación de rendimiento usa datos de demostración. La suspensión y reconexión de periféricos reales quedan pendientes de validación en uso cotidiano.",
+      "Se conservan las atribuciones de Battery Hub y las licencias de terceros.",
+      "Linux x86-64 · edición experimental",
+      "Radar incluye el panel, las preferencias, el historial SQLite y las lecturas de batería que expone UPower. El indicador flotante, el atajo global, el inicio automático, XInput y la calibración HID están disponibles en Windows. La validación con periféricos físicos en Linux sigue pendiente.",
+      "Linux experimental · DEB x86-64",
+      "Linux experimental · RPM x86-64",
+      "Linux experimental · AppImage x86-64",
+      "SHA-256 · Linux experimental",
+      "El DEB se instaló en Ubuntu y el RPM se instaló con DNF en Fedora. Los tres formatos se validaron en una sesión gráfica virtual. Pruebas de GitHub Actions",
+      "Código fuente de la edición Linux · Compatibilidad y dependencias"
+    ],
+    "notes": [
+      "First independent release of Radar de Batería for Windows 10 and 11 x64.",
+      "Setup.exe installs Radar for your Windows account.",
+      "Portable.zip contains the launcher and the application. Extract the entire ZIP archive.",
+      "Portable.exe extracts the same package into the folder you choose. Open Radar de Batería.exe afterwards.",
+      "Isolated startup was verified for all three packages, as was persistence after reopening the ZIP edition. Radar’s executables are distributed without an Authenticode signature. SHA256SUMS.txt contains their checksums.",
+      "The performance comparison uses demonstration data. Sleeping and reconnecting physical peripherals still requires everyday-use validation.",
+      "Battery Hub attribution and third-party licenses are preserved.",
+      "Linux x86-64 · Experimental edition",
+      "Radar includes the dashboard, preferences, SQLite history, and battery readings exposed by UPower. The floating overlay, global shortcut, automatic startup, XInput and HID calibration are available on Windows. Physical peripheral validation on Linux is still pending.",
+      "Experimental Linux · DEB x86-64",
+      "Experimental Linux · RPM x86-64",
+      "Experimental Linux · AppImage x86-64",
+      "SHA-256 · Experimental Linux",
+      "The DEB package was installed on Ubuntu and the RPM package was installed through DNF on Fedora. All three formats were validated in a virtual graphical session. GitHub Actions tests",
+      "Linux edition source code · Compatibility and dependencies"
+    ]
+  }
+}
