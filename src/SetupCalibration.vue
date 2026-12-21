@@ -3,8 +3,8 @@ import {t} from './i18n.js'
 import {onBeforeUnmount,ref} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 
-const props=defineProps({device:Object,native:Boolean,history:Boolean})
-const emit=defineEmits(['save','history'])
+const props=defineProps({device:Object,native:Boolean})
+const emit=defineEmits(['save'])
 const running=ref(false), cancelled=ref(false), message=ref(''), reports=ref([]), seconds=ref(30)
 const chosen=ref(null), direct=ref(true), known=ref(100), manual=ref('')
 let countdown
@@ -64,9 +64,8 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
   </form>
   <section v-else-if="!device.calibration" class="card setup-card">
     <p>{{t('discover.manual_hint')}}</p>
-    <div class="actions">
-      <button v-if="!device.tracked" type="button" @click="emit('save',null)">{{t('discover.track')}}</button>
-      <button v-if="history" type="button" @click="emit('history')">{{t('ui.abrir_historial')}}</button>
+    <div v-if="!device.tracked" class="actions">
+      <button type="button" @click="emit('save',null)">{{t('discover.track')}}</button>
     </div>
   </section>
   <details class="card setup-card" v-if="!running">

@@ -302,6 +302,10 @@ pub fn report_hud(app: &AppHandle, native_windows: usize) {
     let widgets: Vec<_> = model.layers.values().flat_map(|layer| layer.widgets.iter()).map(|widget| serde_json::json!({"id": widget.key, "geometry": widget.geometry, "rows": widget.rows.len(), "opacity": widget.opacity})).collect();
     let report = serde_json::json!({"capabilities":model.hud_capabilities, "native_windows": native_windows, "panel_open": app.get_webview_window("main").is_some(), "compact":model.compact_open, "widgets":widgets});
     if let Ok(json) = serde_json::to_vec_pretty(&report) {
-        let _ = std::fs::write(model.dir.join("review-hud.json"), json);
+        let file = model.dir.join("review-hud.json");
+        let temporary = file.with_extension("tmp");
+        if std::fs::write(&temporary, json).is_ok() {
+            let _ = std::fs::rename(temporary, file);
+        }
     }
 }

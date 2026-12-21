@@ -323,12 +323,11 @@ async function checkDevice(){diagnostic.value=true;await search()}
             <div><h1>{{t('ui.configurar_dispositivo')}}</h1><p>{{name(setup)}}</p></div>
             <button @click="setup=null"><ArrowLeft :size="14" aria-hidden="true"/> {{t('ui.volver')}}</button>
           </header>
-          <SetupCalibration :device="setup" :native="native" :history="settings.history && setup.known"
-            @save="configuration=>addDevice(setup,configuration)" @history="openHistory(setup.id)" />
+          <SetupCalibration :device="setup" :native="native" @save="configuration=>addDevice(setup,configuration)" />
         </template>
         <DiscoverDevices v-else :snapshot="snapshot" :settings="settings" :ready="ready" :native="native"
           :searched="discoveryStarted" :searching="searching" @search="search(true)" @add="addDevice"
-          @review="beginSetup" @bluetooth="action('bluetooth_settings')" @scenario="action('review_discovery',$event)" />
+          @review="beginSetup" @history="openHistory" @bluetooth="action('bluetooth_settings')" @scenario="action('review_discovery',$event)" />
       </template>
 
       <BatteryHealthView v-else-if="page==='health'" :native="native" :visible="panelVisible && ready"

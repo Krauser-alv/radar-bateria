@@ -7,7 +7,7 @@ import {levelText} from './model.js'
 import {discoveryGroups} from './discovery.js'
 
 const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean})
-defineEmits(['search','add','review','bluetooth','scenario'])
+defineEmits(['search','add','review','history','bluetooth','scenario'])
 const reviewMode=import.meta.env.DEV
 const groups=computed(()=>discoveryGroups(props.snapshot,props.settings))
 const nextGroups=computed(()=>[
@@ -87,6 +87,8 @@ function status(device){
         <DeviceIcon :row="icon(device)" :size="20"/>
         <div><strong>{{deviceName(device)}}</strong><small v-if="method(device)">{{method(device)}}</small><small>{{status(device)}}</small></div>
         <button v-if="device.hidden" :disabled="searching" @click="$emit('add',device)">{{t('discover.show')}}</button>
+        <button v-else-if="device.known && snapshot.diagnostic?.sqlite" :disabled="searching"
+          @click="$emit('history',device.id)">{{t('ui.abrir_historial')}}</button>
       </div>
     </details>
   </section>
