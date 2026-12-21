@@ -267,15 +267,15 @@ impl History {
             self.query("COMMIT")?;
             Ok::<(), String>(())
         })();
+        if let Some(folder) = backup_dir {
+            crate::backup::prune_automatic(&folder, "schema-", 3);
+        }
         if let Err(error) = result {
             let _ = self.query("ROLLBACK");
             return Err(format!(
                 "{} ({error})",
                 crate::i18n::tr("data.migration_error")
             ));
-        }
-        if let Some(folder) = backup_dir {
-            crate::backup::prune_automatic(&folder, "schema-", 3);
         }
         Ok(())
     }

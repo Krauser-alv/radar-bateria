@@ -175,6 +175,7 @@ fn restore_history(app: &AppHandle, path: &Path, complete: bool) -> Result<(), S
             .ok_or(i18n::tr("native.history_unavailable"))?;
         db.backup_to(&safety, &current)?;
         crate::data::mark_backup(&dir);
+        prune_automatic(&folder, "restore-", 3);
         let known = db.restore(&staged, restored.as_ref())?;
         if let Some(settings) = restored {
             model.db_preferences = true;
@@ -200,7 +201,6 @@ fn restore_history(app: &AppHandle, path: &Path, complete: bool) -> Result<(), S
         *state.health_cache.lock().unwrap() = None;
         crate::refresh_native_language(app);
         crate::changed(app);
-        prune_automatic(&folder, "restore-", 3);
         Ok(())
     })();
     let _ = std::fs::remove_file(&staged);
