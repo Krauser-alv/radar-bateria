@@ -17,7 +17,7 @@ if (command==='prepare') {
   await mkdir(directory,{recursive:true})
   await mkdir(data)
   await writeFile(join(data,'settings.json'),JSON.stringify({
-    version:4, language:'es', tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
+    version:4, language:'es', update_prompt_seen:true, tracked:fixtures.map(([id])=>id), bluetooth:true, enabled:false, history:true, startup:false,
     shortcut_enabled:false, migrated:true, reduce_motion:true,
   }))
   const db=new DatabaseSync(join(data,'history.sqlite3'))
@@ -75,6 +75,7 @@ const nav=async(label,view)=>{
 }
 const save=async(name)=>{
   await pause(450)
+  await wait('!document.querySelector(".battery-toast, .update-consent")')
   await writeFile(join(directory,name+'.png'),Buffer.from(await webdriver('GET',base+'/screenshot'),'base64'))
 }
 try {
