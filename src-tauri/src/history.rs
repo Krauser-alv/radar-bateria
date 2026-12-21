@@ -199,7 +199,7 @@ impl History {
             CREATE TABLE IF NOT EXISTS device_catalog (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); COMMIT;")?;
         history.seq = history
-            .query("SELECT COALESCE(MAX(id),0) FROM readings")?
+            .query("SELECT MAX(COALESCE(MAX(id),0),COALESCE(MAX(session),0)) FROM readings")?
             .first()
             .and_then(|r| r[0].parse().ok())
             .unwrap_or(0);
@@ -225,7 +225,7 @@ impl History {
             SELECT id,name,source,n,{start}+n*1200+s*240,{start}+n*1200+(s+1)*240-30,kind,
                 CASE WHEN kind='tier' THEN 3-s ELSE 81-s*7 END,0
             FROM sessions CROSS JOIN steps CROSS JOIN devices; COMMIT;"))?;
-        self.seq = cycles as i64 + 1;
+        self.seq = cycles as i64 * 16;
         Ok(())
     }
 
@@ -405,7 +405,7 @@ impl History {
         detached?;
         self.active.clear();
         self.seq = self
-            .query("SELECT COALESCE(MAX(session),0)+1 FROM readings")?
+            .query("SELECT MAX(COALESCE(MAX(id),0),COALESCE(MAX(session),0)) FROM readings")?
             .first()
             .and_then(|r| r.first())
             .and_then(|s| s.parse().ok())
@@ -1151,6 +1151,17 @@ mod tests {
         assert_eq!(restored.points.len(), 1);
         assert_eq!(restored.points[0].name, "Name Ω");
         assert_eq!(target.load_preferences().unwrap().unwrap().retention, 30);
+        target
+            .record(
+                &[Device {
+                    at: at + 60,
+                    ..device.clone()
+                }],
+                at + 60,
+                0,
+            )
+            .unwrap();
+        assert_eq!(target.view(None, 0).unwrap().points.len(), 2);
         assert!(target
             .known_devices()
             .unwrap()
@@ -1159,7 +1170,7 @@ mod tests {
         let malformed = crate::backup::unique_path(&std::env::temp_dir(), "radar-invalid-backup");
         std::fs::write(&malformed, b"invalid").unwrap();
         assert!(target.restore_readings(&malformed).is_err());
-        assert_eq!(target.view(None, 0).unwrap().points.len(), 1);
+        assert_eq!(target.view(None, 0).unwrap().points.len(), 2);
         std::fs::remove_file(backup).unwrap();
         std::fs::remove_file(malformed).unwrap();
     }

@@ -1,11 +1,11 @@
 <script setup>
 import {t,regionalLocale,plural,localizedTarget} from './i18n.js'
-import {computed,onMounted,ref,watch} from 'vue'
+import {computed,onMounted,ref,shallowRef,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 import {BatteryMedium,Download,Trash2} from 'lucide-vue-next'
 import {csv,labels,sources} from './model.js'
 const props=defineProps({native:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
-const device=ref(props.initialDevice),days=ref(props.initialDays),view=ref({devices:[],points:[],sessions:0,hours:0})
+const device=ref(props.initialDevice),days=ref(props.initialDays),view=shallowRef({devices:[],points:[],sessions:0,hours:0})
 const loading=ref(false),available=ref(false),busy=ref(false),status=ref('')
 const confirmation=ref(null),dialog=ref(null)
 const selectedName=computed(()=>view.value.devices.find(([id])=>id===device.value)?.[1])

@@ -1,6 +1,6 @@
 <script setup>
 import {t} from './i18n.js'
-import {onUnmounted,ref,watch} from 'vue'
+import {onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 import {RefreshCw} from 'lucide-vue-next'
 import BatteryHealthCard from './BatteryHealthCard.vue'
@@ -8,7 +8,7 @@ import './battery-health.css'
 
 const props=defineProps({native:Boolean,visible:Boolean,device:String,prefs:Function,revision:Number,powerRevision:Number})
 const emit=defineEmits(['option'])
-const view=ref(null), loading=ref(false), error=ref('')
+const view=shallowRef(null), loading=ref(false), error=ref('')
 let request=0, timer, queued=false
 
 async function reload(reset=false){
