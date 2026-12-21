@@ -76,3 +76,8 @@ await writeFile(fromWebsite('../dist/robots.txt'), `User-agent: *\nAllow: /\nSit
 await writeFile(fromWebsite('../dist/.nojekyll'), '')
 const catalog=JSON.parse(await readFile(fromWebsite('../src/releases.json'),'utf8'))
 await writeReleaseData(catalog,fileURLToPath(fromWebsite('../dist/data/')))
+
+const commit = process.env.CF_PAGES_COMMIT_SHA
+if (commit && /^[a-f0-9]{40}$/.test(commit)) {
+  await writeFile(fromWebsite('../dist/data/commit.txt'), commit)
+}

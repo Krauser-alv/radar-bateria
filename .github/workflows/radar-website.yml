@@ -22,6 +22,9 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.production.outputs.commit }}
+      catalog: ${{ steps.production.outputs.catalog }}
     defaults:
       run:
         working-directory: website
@@ -45,14 +48,40 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH: ${{ vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
-      - uses: actions/upload-pages-artifact@v4
+      - name: Record validated production inputs
+        id: production
         if: vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "catalog=$(sha256sum dist/data/releases.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.production.outputs.commit != ''
         with:
           path: website/dist
 
+  cloudflare:
+    needs: validate
+    if: needs.validate.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: radar-cloudflare-production
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - name: Verify Cloudflare Pages and deploy if outdated
+        env:
+          SITE_COMMIT: ${{ needs.validate.outputs.commit }}
+          CATALOG_HASH: ${{ needs.validate.outputs.catalog }}
+          DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
+        run: node website/scripts/cloudflare.mjs
+
   publish:
     needs: validate
-    if: vars.RADAR_WEBSITE_PUBLISH == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
+    if: needs.validate.outputs.commit != ''
     runs-on: ubuntu-latest
     environment:
       name: github-pages

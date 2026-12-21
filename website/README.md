@@ -58,7 +58,9 @@ La web oficial se publica en [Cloudflare Pages](https://batteryradar.pages.dev/)
 npm run sync && RADAR_WEBSITE_BASE=/ RADAR_WEBSITE_URL=https://batteryradar.pages.dev/ npm run build
 ```
 
-Cloudflare sincroniza el catálogo durante cada compilación. Si se publica una versión sin cambios en la rama, vuelve a desplegar el proyecto en Cloudflare para actualizar las descargas.
+Cloudflare sincroniza el catálogo durante cada compilación. El flujo Radar Website compara el commit público (`/data/commit.txt`) y la huella del catálogo (`/data/releases.json`) con la compilación validada. Tras un cambio de la web en `main`, da un minuto de margen a la integración nativa. Las publicaciones y ediciones de versiones, las revisiones programadas y las ejecuciones manuales también comprueban el catálogo, aunque el código no haya cambiado.
+
+Si detecta diferencias, el flujo solicita una compilación de `main` mediante el secreto de Actions `CLOUDFLARE_PAGES_DEPLOY_HOOK` del proyecto `batteryradar`. Verifica el sitio público antes de declarar éxito. Si se rota el enlace en Cloudflare Pages, actualiza el secreto del repositorio y ejecuta Radar Website en `main`. Evita guardar el enlace en código o registros.
 
 El flujo `.github/workflows/radar-website.yml` conserva los enlaces de GitHub Pages. Después de validar la web, ejecuta `node scripts/github-redirects.mjs` solo en la copia de GitHub Pages. Este paso sustituye las tres páginas HTML por redirecciones y conserva las imágenes y los catálogos JSON. Mantén activa la variable `RADAR_WEBSITE_PUBLISH=true` para publicar estos cambios.
 
