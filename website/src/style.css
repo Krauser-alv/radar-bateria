@@ -208,8 +208,6 @@ summary::-webkit-details-marker { display: none; }
 .availability { display: inline-flex; align-items: flex-start; gap: 5px; color: var(--muted); }
 .availability[data-availability="yes"] { color: var(--mint); }
 .comparison > a { margin-top: 9px; }
-.faq-group { margin-top: 22px; }
-.faq-group > h3 { color: var(--accent); font-size: 1.08rem; letter-spacing: -.01em; margin-bottom: 8px; }
 
 .accordion { border-bottom: 1px solid var(--border); }
 .accordion summary { min-height: 59px; padding: 10px 3px; }

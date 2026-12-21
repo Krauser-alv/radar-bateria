@@ -71,6 +71,7 @@ onUnmounted(()=>{request++;clearInterval(timer)})
     </section>
     <section v-if="view.peripherals.length" class="health-group" aria-labelledby="health-peripherals">
       <h2 id="health-peripherals">{{t('ui.perifericos')}}</h2>
+      <p class="muted">{{t('health.peripheral_help')}}</p>
       <div class="health-grid">
         <BatteryHealthCard v-for="entry in [...view.peripherals].sort((a,b)=>Number(b.id===device)-Number(a.id===device))"
           :key="entry.id" :entry="entry" :name="prefs(entry.id).alias || entry.name" :initially-open="entry.id===device"

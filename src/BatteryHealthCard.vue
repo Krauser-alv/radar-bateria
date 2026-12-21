@@ -1,4 +1,5 @@
 <script setup>
+import {readingSource} from './readingSource.js'
 import {t,regionalLocale,plural} from './i18n.js'
 import {computed,ref} from 'vue'
 import {ChevronDown,Laptop} from 'lucide-vue-next'
@@ -49,7 +50,7 @@ const direction=computed(()=>({stable:t('ui.estable'),down:t('ui.decreciente'),u
 const messages=computed(()=>({
   stale:t('ui.comprueba_la_conexion_la_lectura_esta_desactualizada_o_el_dispositivo_no_esta_disponib'),
   manufacturer:t('ui.la_capacidad_es_inferior_al_80_de_la_de_diseno_consulta_las_recomendaciones_del_fabric'),
-  more_data:t('ui.se_necesitan_mas_sesiones_comparables_para_evaluar_la_autonomia'),
+  more_data:props.entry.stale?'':t('ui.se_necesitan_mas_sesiones_comparables_para_evaluar_la_autonomia'),
   manual:t('ui.la_lectura_manual_sirve_para_consultar_la_carga_registrada'),
   drain:t('ui.la_ultima_descarga_fue_mas_corta_que_las_recientes_revisa_el_volumen_la_iluminacion_o_'),
   decline:t('ui.la_autonomia_observada_ha_disminuido_respecto_a_los_primeros_registros_comparables_el_'),
@@ -101,6 +102,7 @@ const powerOptions=computed(()=>({
       <template v-else>
         <dl class="health-rows">
           <div><dt>{{entry.manual?t('ui.carga_registrada'):t('ui.carga_actual')}}</dt><dd>{{entry.receiver_waiting?t('discover.receiver'):entry.charge==='unknown'?t('ui.sin_lectura'):levelText(entry.charge)}}{{entry.charging?t('ui.cargando'):''}}</dd></div>
+          <div v-if="readingSource(entry)"><dt>{{t('reading.origin')}}</dt><dd>{{readingSource(entry)}}</dd></div>
           <div v-if="trends.estimated_total_minutes!=null && trends.observed_segment_minutes!=null"><dt>{{t('ui.tramo_observado_de_80_a_60')}}</dt><dd>{{duration(trends.observed_segment_minutes)}}</dd></div>
           <div v-if="trends.baseline_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_inicial'):t('ui.tramo_inicial')}}</dt><dd>{{duration(trends.baseline_minutes)}}</dd></div>
           <div v-if="trends.recent_minutes!=null"><dt>{{trends.rate_band?t('ui.estimacion_total_reciente'):t('ui.tramo_reciente')}}</dt><dd>{{duration(trends.recent_minutes)}}</dd></div>
@@ -126,7 +128,7 @@ const powerOptions=computed(()=>({
       </dl>
       <div v-if="entry.recommendation || entry.recommendations?.length" class="health-advice">
         <h3>{{t('ui.recomendaciones')}}</h3>
-        <p v-for="key in (internal?[entry.recommendation]:entry.recommendations)" :key="key">{{messages[key]}}</p>
+        <p v-for="key in (internal?[entry.recommendation]:entry.recommendations).filter(key=>messages[key])" :key="key">{{messages[key]}}</p>
       </div>
       <details class="advanced health-settings">
         <summary>{{t('ui.datos_de_la_bateria')}} <ChevronDown :size="14" aria-hidden="true"/></summary>

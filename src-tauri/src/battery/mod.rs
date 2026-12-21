@@ -265,6 +265,7 @@ fn capacity(value: Option<f64>) -> Option<f64> {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Peripheral {
+    pub source: Option<String>,
     pub id: String,
     pub name: String,
     pub category: String,
@@ -378,6 +379,7 @@ mod tests {
             ..Default::default()
         };
         let mut reading = Peripheral {
+            source: None,
             id: "test".into(),
             name: "Prueba".into(),
             category: "other".into(),
@@ -400,6 +402,7 @@ mod tests {
     #[test]
     fn insufficient_history_never_suggests_cells() {
         let mut reading = Peripheral {
+            source: None,
             id: "1".into(),
             name: "Prueba".into(),
             category: "other".into(),

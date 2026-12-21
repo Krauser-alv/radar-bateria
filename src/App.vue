@@ -6,7 +6,7 @@ import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
 import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Plus,Settings2,X} from 'lucide-vue-next'
 import DevicesView from './DevicesView.vue'
 import WindowBar from './WindowBar.vue'
-import {clone,defaults,levelText,selected} from './model.js'
+import {clone,defaults,levelText} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
 const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
@@ -257,10 +257,14 @@ function openHistory(id=''){
   page.value='history'
 }
 function beginSetup(device){setup.value=device}
-async function addDevice(device,configuration=null){
+async function addDevices(devices,configuration=null){
   if(settings.value.tracked===null){notice.value=t('ui.espera_a_que_termine_la_primera_busqueda');return}
-  settings.value.tracked=selected(settings.value.tracked,device.id,true)
-  deviceOption(device.id,'hidden',false)
+  const ids=new Set(settings.value.tracked)
+  for(const device of devices) ids.add(device.id)
+  if(ids.size>256){notice.value=t('discover.limit');return}
+  settings.value.tracked=[...ids]
+  const [device]=devices
+  if(devices.length===1 && prefs(device.id).hidden) deviceOption(device.id,'hidden',false)
   if(typeof configuration==='number'){
     const previous=settings.value.manual_devices[device.id]
     settings.value.manual_devices[device.id]={...previous,name:device.name,category:device.category,percent:configuration,at:Math.floor(secondsNow())}
@@ -330,10 +334,10 @@ async function checkDevice(){diagnostic.value=true;await search()}
             <div><h1>{{t('ui.configurar_dispositivo')}}</h1><p>{{name(setup)}}</p></div>
             <button @click="setup=null"><ArrowLeft :size="14" aria-hidden="true"/> {{t('ui.volver')}}</button>
           </header>
-          <SetupCalibration :device="setup" :native="native" @save="configuration=>addDevice(setup,configuration)" />
+          <SetupCalibration :device="setup" :native="native" @save="configuration=>addDevices([setup],configuration)" />
         </template>
         <DiscoverDevices v-else :snapshot="snapshot" :settings="settings" :ready="ready" :native="native"
-          :searched="discoveryStarted" :searching="searching" @search="search(true)" @add="addDevice"
+          :searched="discoveryStarted" :searching="searching" @search="search(true)" @add="addDevices([$event])" @add-all="addDevices"
           @review="beginSetup" @history="openHistory" @bluetooth="action('bluetooth_settings')" @error="report" />
       </template>
 

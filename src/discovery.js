@@ -46,5 +46,6 @@ export function discoveryGroups(snapshot, settings) {
     const row={...device,status:'disconnected',level:'unknown',hidden,known:true,tracked:true}
     registered.push(row)
   }
-  return {compatible,other,registered}
+  const addable=compatible.filter(device=>!device.hidden && !device.tracked)
+  return {compatible,other,registered,addable}
 }

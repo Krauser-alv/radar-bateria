@@ -1,6 +1,6 @@
 {
   "productName": "Radar de Batería",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "identifier": "dev.krauser.volt",
   "build": {
     "devUrl": "http://127.0.0.1:1420",

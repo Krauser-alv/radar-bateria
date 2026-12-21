@@ -4,12 +4,13 @@ import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {isTauri} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {Copy,Minus,Square,X} from 'lucide-vue-next'
+import {version} from '../package.json'
 import {appName} from './model.js'
 import logo from '../src-tauri/icons/icon.ico?url'
 
 const emit=defineEmits(['error','minimized'])
 const windowHandle=isTauri()?getCurrentWindow():null
-const title=computed(()=>import.meta.env.DEV?t('review.title'):appName)
+const title=computed(()=>import.meta.env.DEV?t('review.title',{version}):appName)
 const maximized=ref(false)
 const maximizeLabel=computed(()=>maximized.value?t('ui.restaurar'):t('ui.maximizar'))
 const listeners=[]

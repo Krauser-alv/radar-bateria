@@ -1,25 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { base, copy, type Language } from './content'
-import { save, type Theme } from './model'
+import { type Theme } from './model'
 import ThemeToggle from './ThemeToggle.vue'
 
 const props=defineProps<{ language: Language; theme: Theme; compact?: boolean }>()
-const emit=defineEmits<{ theme: [value: Theme] }>()
+const emit=defineEmits<{ theme: [value: Theme]; language: [value: Language] }>()
 const t=computed(()=>copy[props.language])
 
 function setLanguage(event:MouseEvent,language:Language) {
   if(event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return
-  save('radar-language',language)
-  if(location.hash){
-    event.preventDefault()
-    location.assign(base+language+'/'+location.hash)
-  }
+  event.preventDefault()
+  if(language!==props.language) emit('language',language)
 }
 function selectLanguage(event:Event) {
-  const language=(event.target as HTMLSelectElement).value as Language
-  save('radar-language',language)
-  location.assign(base+language+'/'+location.hash)
+  const value=(event.target as HTMLSelectElement).value as Language
+  if(value!==props.language) emit('language',value)
 }
 </script>
 

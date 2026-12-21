@@ -15,7 +15,8 @@ for (const language of ['es', 'en']) {
   assert.match(html, /hreflang="es"/)
   assert.match(html, /hreflang="en"/)
   assert.match(html, /Content-Security-Policy/)
-  assert.ok((html.match(/class="accordion"/g) || []).length >= 22)
+  const faq = html.match(/<section id="faq"[\s\S]*?<\/section>/)?.[0] ?? ''
+  assert.equal((faq.match(/<details\b/g) ?? []).length, 6)
   assert.match(html, /releases\/download\/v\d+\.\d+\.\d+\//)
   assert.match(html, /class="showcase-tabs" role="tablist"/)
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1])

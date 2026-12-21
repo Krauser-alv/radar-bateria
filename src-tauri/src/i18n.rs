@@ -90,7 +90,10 @@ fn catalog(english: bool) -> &'static Catalog {
                 include_str!("../../src/locales/es.review.json")
             };
             catalog.extend(
-                serde_json::from_str::<Catalog>(review).expect("review translation catalog"),
+                serde_json::from_str::<Catalog>(
+                    &review.replace("{version}", env!("CARGO_PKG_VERSION")),
+                )
+                .expect("review translation catalog"),
             );
             catalog
         };

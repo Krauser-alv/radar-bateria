@@ -1,4 +1,5 @@
 <script setup>
+import {readingSource} from './readingSource.js'
 import {t} from './i18n.js'
 import {computed} from 'vue'
 import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
@@ -66,6 +67,7 @@ function duration(minutes){
       </div>
     </summary>
     <div class="device-settings">
+      <small v-if="!device.offline && device.level!=='unknown' && device.level!=='wired' && readingSource(device)" class="muted">{{t('reading.from',{source:readingSource(device)})}}</small>
       <label class="field">{{t('ui.nombre_personalizado')}}<input maxlength="80" :value="options.alias" :placeholder="device.name" @change="$emit('option','alias',$event.target.value.trim())"/></label>
       <div class="device-actions" v-if="device.source!=='manual' || !historyUnavailable">
         <button type="button" class="device-action-button card-history-button" :disabled="Boolean(historyUnavailable)"

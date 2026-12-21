@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   Activity, ArrowDown, ArrowRight, ArrowUpRight, BatteryMedium, Bell,
   Code2, Cpu, Database, Gamepad2, Github, HardDrive, History,
   Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, UserRound, X,
 } from 'lucide-vue-next'
-import { base, copy, docs, repository, type Language } from './content'
+import { base, copy, docs, repository, screenshotDirectory, locale, type Language } from './content'
 import { save, stored, visitorPlatform, type Theme } from './model'
 import Downloads from './Downloads.vue'
 import Hero from './Hero.vue'
@@ -16,8 +16,44 @@ import FrequentlyAsked from './FrequentlyAsked.vue'
 import PlatformComparison from './PlatformComparison.vue'
 import { useDownloads } from './useDownloads'
 
-const props = defineProps<{ language: Language }>()
-const t = computed(() => copy[props.language])
+const props = defineProps<{ language: Language; preferred?: Language }>()
+const language = ref(props.language)
+const t = computed(() => copy[language.value])
+function applyLanguage(next: Language) {
+  language.value=next
+  document.documentElement.lang=next
+  document.title=copy[next].title
+  const canonical=document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+  const link=document.querySelector<HTMLLinkElement>('link[hreflang="'+next+'"]')
+  if(!canonical || !link) return
+  canonical.href=link.href
+  const image=new URL('../'+screenshotDirectory(next)+'social-radar-'+next+'.png',link.href).href
+  const update=(selector:string,value:string)=>{
+    document.querySelectorAll<HTMLMetaElement>(selector).forEach(tag=>{ tag.content=value })
+  }
+  update('[property="og:url"]',link.href)
+  update('[property="og:title"],[name="twitter:title"]',t.value.title)
+  update('[name="description"],[property="og:description"],[name="twitter:description"]',t.value.description)
+  update('[property="og:image"],[name="twitter:image"]',image)
+  update('[property="og:locale"]',locale[next].replace('-','_'))
+  update('[property="og:locale:alternate"]',locale[next==='en'?'es':'en'].replace('-','_'))
+  update('[property="og:image:alt"]',t.value.heroAlt)
+}
+function changeLanguage(next: Language) {
+  if(next===language.value) return
+  save('radar-language',next)
+  history.pushState(null,'',base+next+'/'+location.search+location.hash)
+  applyLanguage(next)
+}
+function restoreLanguage() {
+  const route=location.pathname.slice(base.length).split('/')[0]
+  const next=route==='en'?'en':'es'
+  if(next!==language.value){
+    save('radar-language',next)
+    applyLanguage(next)
+  }
+}
+onUnmounted(()=>window.removeEventListener('popstate',restoreLanguage))
 const links = computed(() => [
   ['funciones', t.value.features], ['tecnologia', t.value.technology],
   ['descargas', t.value.downloads], ['versiones', t.value.versions], ['faq', 'FAQ'],
@@ -39,6 +75,11 @@ function closeMenu(restoreFocus = false) {
 }
 
 onMounted(() => {
+  if(props.preferred && props.preferred!==language.value){
+    history.replaceState(null,'',base+props.preferred+'/'+location.search+location.hash)
+  }
+  applyLanguage(props.preferred ?? language.value)
+  window.addEventListener('popstate',restoreLanguage)
   const preferred = stored('radar-theme')
   if (preferred === 'dark' || preferred === 'light' || preferred === 'system') theme.value = preferred
   document.documentElement.dataset.theme = theme.value
@@ -59,7 +100,7 @@ onMounted(() => {
         <a v-for="[id, label] in links" :key="id" :href="'#' + id" @click="closeMenu()">{{ label }}</a>
       </nav>
       <div class="header-actions">
-        <Preferences :language="language" :theme="theme" compact @theme="setTheme" />
+        <Preferences :language="language" @language="changeLanguage" :theme="theme" compact @theme="setTheme" />
         <a class="icon-button header-github" :href="repository" :aria-label="t.source"><Github :size="19" aria-hidden="true" /></a>
         <a class="button button-small header-download" href="#descargas">{{ t.download }} <ArrowDown :size="15" aria-hidden="true" /></a>
         <button ref="mobileMenu" class="icon-button mobile-menu" type="button" :aria-expanded="menuOpen"
@@ -186,7 +227,7 @@ onMounted(() => {
         <a :href="repository + '/blob/main/LICENSE'">{{ t.license }}</a><a :href="repository + '/blob/main/docs/LICENCIAS-TERCEROS.md'">{{ t.credits }}</a>
         <a :href="repository">GitHub <ArrowUpRight :size="13" aria-hidden="true" /></a>
       </div>
-      <Preferences :language="language" :theme="theme" @theme="setTheme" />
+      <Preferences :language="language" @language="changeLanguage" :theme="theme" @theme="setTheme" />
       <p class="attribution">{{ t.attribution }} <a href="https://github.com/battery-hub/battery-hub">Battery Hub <ArrowRight :size="13" aria-hidden="true" /></a></p>
     </div>
   </footer>

@@ -5,10 +5,11 @@ import {Bluetooth, Radar, RefreshCw} from 'lucide-vue-next'
 import DeviceIcon from './DeviceIcon.vue'
 import {t} from './i18n.js'
 import {levelText} from './model.js'
+import {method} from './readingSource.js'
 import {discoveryGroups} from './discovery.js'
 
 const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean})
-const emit=defineEmits(['search','add','review','history','bluetooth','error'])
+const emit=defineEmits(['search','add','add-all','review','history','bluetooth','error'])
 const scenario=computed(()=>import.meta.env.DEV && props.snapshot.discovery_review ? {
   label:t('discover.review_label'),value:props.snapshot.discovery_scene,
   options:['mixed','empty','manual','automatic','zero','receiver','offline'].map(value=>[value,t('discover.review_'+value)]),
@@ -22,19 +23,6 @@ const nextGroups=computed(()=>[
   ['compatible',groups.value.compatible],['other',groups.value.other],
 ].filter(([,devices])=>devices.length))
 const empty=computed(()=>props.ready && props.searched && !props.searching && !nextGroups.value.length)
-const transport={
-  bluetooth:'bluetooth',usb:'usb',usb_receiver:'usb_receiver',wired:'wired',wireless:'wireless',
-}
-const source={
-  xinput:'xinput',ble:'ble',bluetooth_windows:'system',upower:'upower',windows_hid:'hid',
-  hid:'hid',linux_hid:'hid',calibrated_hid:'hid',logitech_g733:'logitech',manual:'manual',
-}
-function method(device){
-  const hardware=transport[device.connection]
-  const api=source[device.source]
-  return [hardware && !(hardware==='bluetooth' && api==='ble')?t('discover.method.'+hardware):'',
-    api?t('discover.method.'+api):''].filter(Boolean).join(' · ')
-}
 function deviceName(device){
   const alias=props.settings.devices[device.id]?.alias
   if(alias) return alias
@@ -81,7 +69,11 @@ function status(device){
       </details>
     </div>
     <template v-for="[kind,devices] of nextGroups" :key="kind">
-      <h2 class="group-label">{{t('discover.group.'+kind)}}</h2>
+      <div class="discover-heading">
+        <h2 class="group-label">{{t('discover.group.'+kind)}}</h2>
+        <button v-if="kind==='compatible' && groups.addable.length>1" :disabled="!ready || searching"
+          @click="$emit('add-all',groups.addable)">{{t('discover.add_all',{count:groups.addable.length})}}</button>
+      </div>
       <div v-for="device in devices" :key="device.id" class="discover-row card">
         <DeviceIcon :row="icon(device)" :size="20"/>
         <div>

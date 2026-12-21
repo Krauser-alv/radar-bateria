@@ -804,19 +804,26 @@ mod tests {
         assert!(disk.due(100_030, true));
     }
 
+    fn future_patch(offset: u32) -> String {
+        let [major, minor, patch] = version(CURRENT).unwrap();
+        format!("{major}.{minor}.{}", patch + offset)
+    }
+
     #[test]
     fn missing_package_added_after_publication_and_skipped_version() {
+        let next = future_patch(1);
+        let later = future_patch(2);
         let target = Target {
             platform: "windows",
             arch: "x64",
             distribution: "setup",
         };
         let mut disk = DiskState {
-            cached: Some(offer("1.2.1", "Linux-x86_64.deb")),
+            cached: Some(offer(&next, "Linux-x86_64.deb")),
             ..DiskState::default()
         };
         assert!(disk.visible(target, 0).is_none());
-        disk.cached = Some(offer("1.2.1", "Windows-x64-Setup.exe"));
+        disk.cached = Some(offer(&next, "Windows-x64-Setup.exe"));
         assert_eq!(
             disk.visible(target, 0)
                 .unwrap()
@@ -825,12 +832,12 @@ mod tests {
                 .format,
             "setup"
         );
-        disk.skipped = Some("1.2.1".into());
+        disk.skipped = Some(next);
         assert!(disk.visible(target, 0).is_none());
-        disk.cached = Some(offer("1.2.2", "Windows-x64-Setup.exe"));
-        assert_eq!(disk.visible(target, 0).unwrap().version, "1.2.2");
+        disk.cached = Some(offer(&later, "Windows-x64-Setup.exe"));
+        assert_eq!(disk.visible(target, 0).unwrap().version, later);
         disk.reminder = Some(Reminder {
-            version: "1.2.2".into(),
+            version: later,
             after: 86400,
         });
         assert!(disk.visible(target, 86399).is_none());
@@ -839,6 +846,7 @@ mod tests {
 
     #[test]
     fn waits_for_the_exact_package_in_a_partially_published_release() {
+        let next = future_patch(1);
         for (platform, arch, distribution, initial, added) in [
             (
                 "windows",
@@ -893,23 +901,23 @@ mod tests {
                 ..target
             };
             let mut disk = DiskState {
-                cached: Some(offer("1.2.1", initial)),
+                cached: Some(offer(&next, initial)),
                 ..DiskState::default()
             };
             assert!(disk.visible(unknown, 0).is_some());
             assert!(disk.visible(target, 0).is_none());
-            assert_eq!(disk.pending_package(target).unwrap().version, "1.2.1");
+            assert_eq!(disk.pending_package(target).unwrap().version, next);
             assert!(disk.mark_notification(target, 0).is_none());
             assert!(disk.last_notified.is_none());
             disk.cached
                 .as_mut()
                 .unwrap()
                 .files
-                .extend(offer("1.2.1", added).files);
+                .extend(offer(&next, added).files);
             assert!(disk.pending_package(target).is_none());
             assert_eq!(
                 disk.mark_notification(target, 86400).as_deref(),
-                Some("1.2.1")
+                Some(next.as_str())
             );
             assert!(disk.mark_notification(target, 172800).is_none());
         }

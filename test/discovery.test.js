@@ -70,3 +70,12 @@ test('hidden devices can return and registered devices do not count as new',()=>
   assert.deepEqual(saved.other,[])
   assert.equal(saved.registered[0].id,mouse.id)
 })
+
+test('bulk add uses only new compatible identities, including zero and distinct same-name devices',()=>{
+  const a=row('a','ble','bluetooth',{percent:0})
+  const b=row('b','xinput','wireless',{tier:0})
+  const devices=[a,b,{...a,id:'hidden'},{...a,id:'saved'},row('c','hid','usb'),{...a,id:'internal',category:'internal'}]
+  const {addable}=discoveryGroups({devices,discovery:[a]},settings(['saved','hidden'],{hidden:{hidden:true}}))
+  assert.deepEqual(addable.map(d=>d.id),['a','b'])
+  assert.deepEqual(discoveryGroups({devices},settings(null)).addable,[])
+})

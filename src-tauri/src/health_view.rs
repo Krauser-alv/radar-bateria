@@ -190,6 +190,10 @@ fn read(app: &AppHandle) -> Result<View, String> {
                     );
                 }
                 let peer = Peripheral {
+                    source: current
+                        .as_ref()
+                        .filter(|d| d.level.valid())
+                        .map(|d| d.source.clone()),
                     id: known.id.clone(),
                     name,
                     category: known.category.clone(),

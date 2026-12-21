@@ -316,11 +316,21 @@ fn wait<T: RuntimeType>(op: IAsyncOperation<T>) -> Option<T> {
     }
     op.GetResults().ok()
 }
-fn ble_level(dev: &BluetoothLEDevice) -> Option<u8> {
+// Refresh service discovery only during an explicit inventory. Periodic polls
+// keep the cached service list and always read the battery value uncached.
+fn service_cache(discovery: bool) -> BluetoothCacheMode {
+    if discovery {
+        BluetoothCacheMode::Uncached
+    } else {
+        BluetoothCacheMode::Cached
+    }
+}
+
+fn ble_level(dev: &BluetoothLEDevice, discovery: bool) -> Option<u8> {
     let service = GUID::from_u128(0x0000180f_0000_1000_8000_00805f9b34fb);
     let characteristic = GUID::from_u128(0x00002a19_0000_1000_8000_00805f9b34fb);
     let services = wait(
-        dev.GetGattServicesForUuidWithCacheModeAsync(service, BluetoothCacheMode::Cached)
+        dev.GetGattServicesForUuidWithCacheModeAsync(service, service_cache(discovery))
             .ok()?,
     )?;
     if services.Status().ok()? != GattCommunicationStatus::Success {
@@ -329,7 +339,7 @@ fn ble_level(dev: &BluetoothLEDevice) -> Option<u8> {
     let services = services.Services().ok()?;
     for srv in services {
         let Some(chars) = srv
-            .GetCharacteristicsForUuidWithCacheModeAsync(characteristic, BluetoothCacheMode::Cached)
+            .GetCharacteristicsForUuidWithCacheModeAsync(characteristic, service_cache(discovery))
             .ok()
             .and_then(wait)
         else {
@@ -395,7 +405,7 @@ fn bluetooth_ble(found: &mut BTreeMap<u64, Device>, at: u64, discovery: bool) ->
         {
             continue;
         }
-        let level = ble_level(&dev);
+        let level = ble_level(&dev, discovery);
         let fallback = crate::i18n::text("Dispositivo Bluetooth LE", "Bluetooth LE device");
         let name = info
             .Name()
@@ -555,6 +565,12 @@ pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_inventory_refreshes_ble_services() {
+        assert_eq!(service_cache(false), BluetoothCacheMode::Cached);
+        assert_eq!(service_cache(true), BluetoothCacheMode::Uncached);
+    }
 
     #[test]
     fn matching_controller_names_do_not_establish_identity() {

@@ -2,7 +2,7 @@
   "discover.review_label": "Review scenario with simulated data",
   "discover.review_mixed": "Sample peripherals and receivers",
   "discover.review_empty": "No new devices",
-  "review.title": "Radar de Batería 1.2.0 (review)",
+  "review.title": "Radar de Batería {version} (review)",
   "ui.cerrar_prueba": "Close test",
   "ui.probar_indicador": "Test indicator",
   "ui.datos_de_ejemplo": "Sample data",

@@ -124,6 +124,8 @@ details[open] > summary > .disclosure, .advanced[open] > summary > svg { transfo
 .fold > summary { list-style: none; display: flex; gap: 10px; align-items: center; }
 .fold > summary > strong { flex: 1; }
 .fold-content { padding-top: 9px; }
+.discover-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+.discover-heading .group-label { margin: 0; }
 .discover-row { display: flex; align-items: center; gap: 11px; border-bottom: 1px solid var(--border); padding: 10px 0; }
 .discover-row > div { flex: 1; display: grid; gap: 3px; }
 .discover .actions { margin-top: 11px; }
