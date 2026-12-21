@@ -211,7 +211,7 @@ function setNumber(object,key,event,min,max){
             <p v-if="lastCheck">{{t('updates.last_check',{date:lastCheck})}}</p>
             <p v-if="snapshot.updates?.available" role="status">{{t('updates.available',{version:snapshot.updates.available})}}</p>
             <p v-else-if="snapshot.updates?.failed" role="status">{{t('updates.failed')}}</p>
-            <p v-else-if="snapshot.updates?.incompatible">{{t('updates.incompatible')}}</p>
+            <p v-else-if="snapshot.updates?.pending_package">{{t('updates.incompatible',{version:snapshot.updates.pending_package})}}</p>
             <p v-else-if="snapshot.updates?.remind_after">{{t('updates.reminder_set')}}</p>
             <p v-else-if="snapshot.updates?.skipped">{{t('updates.skipped',{version:snapshot.updates.skipped})}}</p>
             <p v-else-if="snapshot.updates?.checked">{{t('updates.current')}}</p>
@@ -226,6 +226,7 @@ function setNumber(object,key,event,min,max){
               <button @click="action('skip_update')">{{t('updates.skip')}}</button>
               <button @click="action('remind_update')">{{t('updates.remind')}}</button>
             </div>
+            <button v-else-if="snapshot.updates?.pending_package" @click="action('open_releases')">{{t('updates.releases')}}</button>
           </div>
         </div>
         <SettingRow :title="t('ui.buscar_problemas')" :hint="t('ui.repite_la_deteccion_y_comprueba_las_lecturas_de_tus_dispositivos')">

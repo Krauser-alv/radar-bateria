@@ -81,6 +81,14 @@ impl Statement {
     }
 }
 
+pub fn period_start(days: u16, now: u64) -> Result<u64, String> {
+    match days {
+        0 => Ok(0),
+        7 | 30 | 90 | 180 | 365 | 730 => Ok(now.saturating_sub(u64::from(days) * 86400)),
+        _ => Err(crate::i18n::tr("history.invalid_period").into()),
+    }
+}
+
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\0', "�").replace('\'', "''"))
 }
@@ -1517,6 +1525,49 @@ mod tests {
             assert_eq!(reader.panel_view(None, 0, None).unwrap().points.len(), 15);
         }
         drop(history);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn extended_periods_include_old_readings_in_history_and_csv() {
+        let dir = fixture_dir();
+        let db = History::open(&dir.join("history.sqlite3")).unwrap();
+        let at = 900 * 86400;
+        for age in [3, 20, 65, 160, 350, 365, 366, 729, 730, 731, 800] {
+            let timestamp = at - age * 86400;
+            db.query(&format!("INSERT INTO readings(device,name,source,session,at,until,kind,level,charging)
+                VALUES ('device','Reading-{age}','ble',{age},{timestamp},{timestamp},'percent',75,0)")).unwrap();
+        }
+        assert!(period_start(731, at).is_err());
+        for (days, expected) in [
+            (7, 1),
+            (30, 2),
+            (90, 3),
+            (180, 4),
+            (365, 6),
+            (730, 9),
+            (0, 11),
+        ] {
+            let since = period_start(days, at).unwrap();
+            let result = db.panel_view(Some("device"), since, None).unwrap();
+            assert_eq!(result.total_points, expected);
+            let path = dir.join(format!("range-{days}.csv"));
+            db.export_csv(Some("device"), since, &path).unwrap();
+            let csv = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(csv.lines().count(), expected + 1);
+            for age in [365, 366, 729, 730, 731, 800] {
+                let included = days == 0 || age <= days;
+                assert_eq!(csv.contains(&format!("Reading-{age}")), included);
+                assert_eq!(
+                    result
+                        .points
+                        .iter()
+                        .any(|point| point.name == format!("Reading-{age}")),
+                    included
+                );
+            }
+        }
+        drop(db);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

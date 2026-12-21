@@ -156,6 +156,29 @@ pub fn escape(_: &Host, _: bool) {}
 pub fn fullscreen() -> bool {
     false
 }
+pub fn confirm_restore_retention(window: &WebviewWindow, text: &str) -> Result<bool, String> {
+    let parent = window.gtk_window().map_err(|error| error.to_string())?;
+    let dialog = gtk::MessageDialog::new(
+        Some(&parent),
+        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+        gtk::MessageType::Warning,
+        gtk::ButtonsType::None,
+        text,
+    );
+    dialog.set_title(crate::i18n::tr("data.restore_retention_title"));
+    dialog.add_buttons(&[
+        (crate::i18n::tr("ui.cancelar"), gtk::ResponseType::Cancel),
+        (
+            crate::i18n::tr("history.restore_confirm"),
+            gtk::ResponseType::Accept,
+        ),
+    ]);
+    dialog.set_default_response(gtk::ResponseType::Cancel);
+    let response = dialog.run();
+    unsafe { dialog.destroy() };
+    Ok(response == gtk::ResponseType::Accept)
+}
+
 pub fn startup_error(text: &str) {
     eprintln!("{text}");
 }

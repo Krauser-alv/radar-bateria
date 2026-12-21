@@ -535,6 +535,22 @@ pub fn startup(enabled: bool, minimized: bool) -> Result<(), String> {
 pub fn mouse_down() -> bool {
     unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(1) < 0 }
 }
+pub fn confirm_restore_retention(window: &WebviewWindow, text: &str) -> Result<bool, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL,
+    };
+    let parent = hwnd(window).ok_or(crate::i18n::tr("native.panel_config"))?;
+    let result = unsafe {
+        MessageBoxW(
+            parent,
+            wide(text).as_ptr(),
+            wide(crate::i18n::tr("data.restore_retention_title")).as_ptr(),
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    Ok(result == IDOK)
+}
+
 pub fn startup_error(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     unsafe {

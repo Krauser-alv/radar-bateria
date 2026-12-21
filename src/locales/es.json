@@ -455,7 +455,7 @@
   "updates.enable": "Activar comprobaciones",
   "updates.decline": "Ahora no",
   "updates.last_check": "Última comprobación: {date}",
-  "updates.incompatible": "La última versión publicada aún no tiene un paquete compatible.",
+  "updates.incompatible": "Se publicó la versión {version}. Su paquete compatible sigue pendiente.",
   "updates.distribution": "Distribución actual: {format}",
   "updates.format.setup": "Instalador de Windows",
   "updates.format.portable": "Portátil de Windows",
@@ -467,5 +467,9 @@
   "updates.skip": "Omitir esta versión",
   "updates.remind": "Recordármelo mañana",
   "updates.reminder_set": "Te volveremos a avisar a partir de mañana.",
-  "updates.skipped": "Omitiste la versión {version}."
+  "updates.skipped": "Omitiste la versión {version}.",
+  "history.all_time": "Todo el historial",
+  "history.invalid_period": "Elige un período de historial válido.",
+  "data.restore_retention_title": "Retención del historial restaurado",
+  "data.restore_expiring": "Con la retención de {days} días, la próxima limpieza podría eliminar {readings} lecturas de esta copia. Puedes cancelar, activar la retención indefinida en Datos y almacenamiento y volver a restaurar la copia. ¿Continuar?"
 }

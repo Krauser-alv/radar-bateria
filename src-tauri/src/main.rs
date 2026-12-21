@@ -1196,16 +1196,13 @@ fn start_drag(app: &AppHandle, key: &str, x: i32, y: i32) {
         });
     }
 }
-fn history_since(days: u16) -> u64 {
-    now().saturating_sub(u64::from(days.clamp(1, 365)) * 86400)
-}
-
 #[tauri::command]
 async fn history_view(
     app: AppHandle,
     device: Option<String>,
     days: u16,
 ) -> Result<HistoryView, String> {
+    let since = history::period_start(days, now())?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Shared>();
         let path = state.model.lock().unwrap().dir.join("history.sqlite3");
@@ -1222,7 +1219,7 @@ async fn history_view(
                 db.health_erase_epoch(),
             )
         };
-        let view = reader.panel_view(device.as_deref(), history_since(days), active)?;
+        let view = reader.panel_view(device.as_deref(), since, active)?;
         drop(reader);
         let model = state.model.lock().unwrap();
         if model
@@ -1248,6 +1245,7 @@ async fn export_history_csv(
     device: Option<String>,
     days: u16,
 ) -> Result<bool, String> {
+    let since = history::period_start(days, now())?;
     let app = window.app_handle().clone();
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     app.run_on_main_thread(move || {
@@ -1277,7 +1275,7 @@ async fn export_history_csv(
             }
             model.dir.join("history.sqlite3")
         };
-        History::open_reader(&source)?.export_csv(device.as_deref(), history_since(days), &path)?;
+        History::open_reader(&source)?.export_csv(device.as_deref(), since, &path)?;
         Ok(true)
     })
     .await

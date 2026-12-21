@@ -455,7 +455,7 @@
   "updates.enable": "Enable checks",
   "updates.decline": "Not now",
   "updates.last_check": "Last checked: {date}",
-  "updates.incompatible": "The latest release does not yet have a compatible package.",
+  "updates.incompatible": "Version {version} has been published. Its compatible package is still pending.",
   "updates.distribution": "Current distribution: {format}",
   "updates.format.setup": "Windows installer",
   "updates.format.portable": "Windows portable",
@@ -467,5 +467,9 @@
   "updates.skip": "Skip this version",
   "updates.remind": "Remind me tomorrow",
   "updates.reminder_set": "Radar will remind you again from tomorrow.",
-  "updates.skipped": "You skipped version {version}."
+  "updates.skipped": "You skipped version {version}.",
+  "history.all_time": "All history",
+  "history.invalid_period": "Choose a valid history period.",
+  "data.restore_retention_title": "Restored history retention",
+  "data.restore_expiring": "With a {days}-day retention limit, the next cleanup could remove {readings} readings from this backup. You can cancel, select indefinite retention in Data and storage, and restore the backup again. Continue?"
 }

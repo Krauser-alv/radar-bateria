@@ -256,7 +256,8 @@ function openHealth(id=''){
 function openHistory(id=''){
   historyDevice.value=id
   const last=cardHistory.value?.last_readings?.[id]
-  historyDays.value=last && secondsNow()-last>30*86400?365:30
+  const age=last?secondsNow()-last:0
+  historyDays.value=[30,90,180,365,730].find(days=>age<=days*86400)??0
   page.value='history'
 }
 function beginSetup(device){setup.value=device}

@@ -5,6 +5,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {BatteryMedium,Download,Trash2} from 'lucide-vue-next'
 import {labels,sources} from './model.js'
 const props=defineProps({native:Boolean, visible:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
+const periods=[7,30,90,180,365,730,0]
 const device=ref(props.initialDevice),days=ref(props.initialDays),view=shallowRef({devices:[],points:[],sessions:0,hours:0,total_points:0})
 const loading=ref(false),available=ref(false),busy=ref(false),status=ref('')
 const confirmation=ref(null),dialog=ref(null)
@@ -104,7 +105,7 @@ async function clearHistory(){
     <div class="section-heading"><div><h2>{{t('ui.sesiones_de_bateria')}}</h2><p>{{t('ui.lecturas_guardadas_en_este_equipo')}}</p></div></div>
     <div class="field-grid">
       <label>{{t('ui.dispositivo')}}<select v-model="device" :disabled="busy"><option value="">{{t('ui.todos_los_dispositivos')}}</option><option v-if="device && !selectedName" :value="device">{{t('ui.dispositivo_sin_historial')}}</option><option v-for="[id,name] in view.devices" :key="id" :value="id">{{name}}</option></select></label>
-      <label>{{t('ui.periodo')}}<select v-model.number="days" :disabled="busy"><option :value="7">{{t('ui.7_dias')}}</option><option :value="30">{{t('ui.30_dias')}}</option><option :value="90">{{t('ui.90_dias')}}</option><option :value="365">{{t('ui.365_dias')}}</option></select></label>
+      <label>{{t('ui.periodo')}}<select v-model.number="days" :disabled="busy"><option v-for="period in periods" :key="period" :value="period">{{period?t('data.days',{days:period}):t('history.all_time')}}</option></select></label>
     </div>
     <p v-if="!enabled" role="status">{{t('ui.el_registro_esta_pausado')}}</p>
     <div class="metrics"><div><strong>{{view.sessions}}</strong><span>{{t('ui.sesiones')}}</span></div><div><strong>{{view.hours.toLocaleString(regionalLocale,{maximumFractionDigits:2})}} h</strong><span>{{t('ui.descarga_observada')}}</span></div></div>

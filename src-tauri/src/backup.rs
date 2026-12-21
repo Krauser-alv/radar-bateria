@@ -61,9 +61,9 @@ pub async fn history_backup(window: WebviewWindow, mode: Mode) -> Result<bool, S
     let restore = !matches!(mode, Mode::Create);
     let app = window.app_handle().clone();
     let (send, receive) = mpsc::sync_channel(1);
-    let handle = window.clone();
+    let picker = window.clone();
     app.run_on_main_thread(move || {
-        let _ = send.send(native::choose_history_backup(&handle, restore));
+        let _ = send.send(native::choose_history_backup(&picker, restore));
     })
     .map_err(|error| error.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -71,7 +71,7 @@ pub async fn history_backup(window: WebviewWindow, mode: Mode) -> Result<bool, S
             return Ok(false);
         };
         if restore {
-            restore_history(&app, &path, matches!(mode, Mode::Complete))?;
+            return restore_history(&window, &path, matches!(mode, Mode::Complete));
         } else {
             backup_history(&app, &path)?;
         }
@@ -122,13 +122,14 @@ fn portable_settings(
     restored.startup_minimized = current.startup_minimized;
     restored.shortcut = current.shortcut.clone();
     restored.shortcut_enabled = current.shortcut_enabled;
+    // Consent belongs to the current installation, even when a copy has opted in.
+    restored.check_updates = current.check_updates;
+    restored.update_prompt_seen = current.update_prompt_seen;
     restored
         .calibrated_devices
         .retain(|id, _| current.calibrated_devices.contains_key(id));
     // Shortening retention has its own preview and confirmation.
-    if crate::data::reduction(current.retention, restored.retention) {
-        restored.retention = current.retention;
-    }
+    restored.retention = restore_retention(current.retention, Some(restored.retention));
     for profile in &mut restored.profiles {
         for placement in profile.positions.values_mut() {
             if !screens.iter().any(|screen| screen.id == placement.monitor) {
@@ -139,7 +140,39 @@ fn portable_settings(
     restored
 }
 
-fn restore_history(app: &AppHandle, path: &Path, complete: bool) -> Result<(), String> {
+fn restore_retention(current: u16, incoming: Option<u16>) -> u16 {
+    incoming
+        .filter(|&days| !crate::data::reduction(current, days))
+        .unwrap_or(current)
+}
+
+fn expiring_readings(staged: &Path, retention: u16, at: u64) -> Result<u64, String> {
+    if retention == 0 {
+        return Ok(0);
+    }
+    let cutoff = at.saturating_sub(u64::from(retention) * 86400);
+    Ok(History::open_reader(staged)?
+        .retention_impact(cutoff)?
+        .readings)
+}
+
+fn confirm_expiring(window: &WebviewWindow, retention: u16, readings: u64) -> Result<bool, String> {
+    let dialog = window.clone();
+    let text = i18n::tr("data.restore_expiring")
+        .replace("{days}", &retention.to_string())
+        .replace("{readings}", &readings.to_string());
+    let (send, receive) = mpsc::sync_channel(1);
+    window
+        .app_handle()
+        .run_on_main_thread(move || {
+            let _ = send.send(native::confirm_restore_retention(&dialog, &text));
+        })
+        .map_err(|error| error.to_string())?;
+    receive.recv().map_err(|error| error.to_string())?
+}
+
+fn restore_history(window: &WebviewWindow, path: &Path, complete: bool) -> Result<bool, String> {
+    let app = window.app_handle();
     let state = app.state::<Shared>();
     let dir = state.model.lock().unwrap().dir.clone();
     if same_path(&dir.join("history.sqlite3"), path) {
@@ -160,8 +193,18 @@ fn restore_history(app: &AppHandle, path: &Path, complete: bool) -> Result<(), S
         } else {
             None
         };
+        let incoming_retention = incoming.as_ref().map(|settings| settings.retention);
+        let previous_retention = state.model.lock().unwrap().settings.retention;
+        let retention = restore_retention(previous_retention, incoming_retention);
+        let expiring = expiring_readings(&staged, retention, crate::now())?;
+        if expiring > 0 && !confirm_expiring(window, retention, expiring)? {
+            return Ok(false);
+        }
         let mut model = state.model.lock().unwrap();
         let current = model.settings.clone();
+        if current.retention != previous_retention {
+            return Err(i18n::tr("data.preview_changed").into());
+        }
         let restored = incoming.map(|s| portable_settings(s, &current, &model.screens));
         if let Some(settings) = &restored {
             settings.validate()?;
@@ -201,8 +244,71 @@ fn restore_history(app: &AppHandle, path: &Path, complete: bool) -> Result<(), S
         *state.health_cache.lock().unwrap() = None;
         crate::refresh_native_language(app);
         crate::changed(app);
-        Ok(())
+        Ok(true)
     })();
     let _ = std::fs::remove_file(&staged);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{Device, Level};
+
+    #[test]
+    fn restoring_old_history_respects_retention_and_local_consent_after_restart() {
+        let dir = unique_path(&std::env::temp_dir(), "radar-close-fixture");
+        std::fs::create_dir(&dir).unwrap();
+        let old_path = dir.join("old.sqlite3");
+        let data_path = dir.join("history.sqlite3");
+        let current = crate::storage::parse(
+            br#"{"version":3,"retention":90,"check_updates":false,"update_prompt_seen":true}"#,
+        )
+        .unwrap();
+        assert_eq!(current.retention, 90);
+        assert!(current.update_prompt_seen && !current.check_updates);
+        let incoming = Settings {
+            retention: 30,
+            check_updates: true,
+            update_prompt_seen: true,
+            language: i18n::Preference::En,
+            ..Settings::default()
+        };
+        let at = 500 * 86400;
+        {
+            let mut origin = History::open(Path::new(":memory:")).unwrap();
+            let sample = Device {
+                id: "old-device".into(),
+                name: "Restored device".into(),
+                category: "mouse".into(),
+                source: "ble".into(),
+                connection: "wireless".into(),
+                level: Level::Percent(75),
+                charging: false,
+                at: at - 91 * 86400,
+            };
+            origin.record(&[sample], at, 0).unwrap();
+            origin.backup_to(&old_path, &incoming).unwrap();
+        }
+        let effective = restore_retention(current.retention, Some(incoming.retention));
+        assert_eq!(effective, 90);
+        assert_eq!(expiring_readings(&old_path, effective, at).unwrap(), 1);
+        assert_eq!(expiring_readings(&old_path, 0, at).unwrap(), 0);
+        assert_eq!(expiring_readings(&old_path, 180, at).unwrap(), 0);
+        let restored = portable_settings(incoming, &current, &[]);
+        {
+            let mut target = History::open(&data_path).unwrap();
+            target.restore(&old_path, Some(&restored)).unwrap();
+        }
+        {
+            let restarted = History::open(&data_path).unwrap();
+            let saved = restarted.load_preferences().unwrap().unwrap();
+            assert_eq!(saved.retention, 90);
+            assert_eq!(saved.language, i18n::Preference::En);
+            assert!(saved.update_prompt_seen && !saved.check_updates);
+            let history = restarted.panel_view(Some("old-device"), 0, None).unwrap();
+            assert_eq!(history.points[0].level, 75);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

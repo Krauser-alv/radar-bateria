@@ -25,7 +25,7 @@ pub struct View {
     pub last_notified: Option<String>,
     pub skipped: Option<String>,
     pub remind_after: Option<u64>,
-    pub incompatible: bool,
+    pub pending_package: Option<String>,
     pub notes: Option<String>,
     pub distribution: &'static str,
     pub package: Option<String>,
@@ -270,6 +270,8 @@ fn target() -> Target {
             };
             let distribution = if std::env::args().any(|arg| arg == "--portable") {
                 "portable"
+            } else if tauri::is_dev() {
+                "unknown"
             } else {
                 "setup"
             };
@@ -281,11 +283,7 @@ fn target() -> Target {
         }
         #[cfg(target_os = "linux")]
         {
-            let distribution = if std::env::var_os("APPIMAGE").is_some() {
-                "appimage"
-            } else {
-                "unknown"
-            };
+            let distribution = linux_distribution();
             Target {
                 platform: "linux",
                 arch,
@@ -295,15 +293,78 @@ fn target() -> Target {
     })
 }
 
+#[cfg(target_os = "linux")]
+fn linux_distribution() -> &'static str {
+    use std::process::Command;
+
+    let Ok(executable) = std::env::current_exe() else {
+        return "unknown";
+    };
+    if let (Some(image), Some(mount)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")) {
+        let image = Path::new(&image);
+        if image.is_absolute()
+            && image.is_file()
+            && Path::new(&mount)
+                .canonicalize()
+                .is_ok_and(|dir| executable.starts_with(dir))
+        {
+            return "appimage";
+        }
+    }
+    // The official DEB and RPM both install this executable. A loose copy elsewhere
+    // and a distro that merely has the packaging tool are insufficient evidence.
+    let path = "/usr/bin/volt";
+    if executable != Path::new(path) {
+        return "unknown";
+    }
+
+    let command = |program, args: &[&str]| {
+        Command::new(program)
+            .args(args)
+            .env("LC_ALL", "C")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+    };
+    let deb = command("/usr/bin/dpkg-query", &["--search", path]).is_some_and(|owner| {
+        let Some((package, owned)) = owner.trim().split_once(": ") else {
+            return false;
+        };
+        let name = package.split_once(':').map_or(package, |(name, _)| name);
+        name == "radar-de-bateria"
+            && owned == path
+            && command(
+                "/usr/bin/dpkg-query",
+                &["--show", "--showformat=${db:Status-Status}", package],
+            )
+            .is_some_and(|status| status == "installed")
+    });
+    let rpm = command("/usr/bin/rpm", &["-qf", "--queryformat", "%{NAME}", path])
+        .is_some_and(|owner| owner == "radar-de-bateria");
+    match (deb, rpm) {
+        (true, false) => "deb",
+        (false, true) => "rpm",
+        _ => "unknown",
+    }
+}
+
 impl Offer {
-    fn compatible(&self, target: Target) -> Vec<&Asset> {
+    fn platform_assets(&self, target: Target) -> impl Iterator<Item = &Asset> {
         self.files
             .iter()
-            .filter(|asset| asset.platform == target.platform && asset.arch == target.arch)
-            .collect()
+            .filter(move |asset| asset.platform == target.platform && asset.arch == target.arch)
     }
+
+    fn compatible(&self, target: Target) -> bool {
+        if target.distribution == "unknown" {
+            self.platform_assets(target).next().is_some()
+        } else {
+            self.preferred(target).is_some()
+        }
+    }
+
     fn preferred(&self, target: Target) -> Option<&Asset> {
-        let compatible = self.compatible(target);
         let preferred = match target.distribution {
             "portable" => ["portable-zip", "portable-exe"].as_slice(),
             "setup" => ["setup"].as_slice(),
@@ -313,9 +374,7 @@ impl Offer {
             _ => return None,
         };
         preferred.iter().find_map(|format| {
-            compatible
-                .iter()
-                .copied()
+            self.platform_assets(target)
                 .find(|asset| asset.format == *format)
         })
     }
@@ -328,13 +387,34 @@ impl DiskState {
     fn visible<'a>(&'a self, target: Target, now: u64) -> Option<&'a Offer> {
         self.cached.as_ref().filter(|offer| {
             offer.newer_than(CURRENT)
-                && !offer.compatible(target).is_empty()
+                && offer.compatible(target)
                 && self.skipped.as_deref() != Some(offer.version.as_str())
                 && self.reminder.as_ref().is_none_or(|reminder| {
                     reminder.version != offer.version || now >= reminder.after
                 })
         })
     }
+    fn pending_package(&self, target: Target) -> Option<&Offer> {
+        self.cached
+            .as_ref()
+            .filter(|offer| offer.newer_than(CURRENT) && !offer.compatible(target))
+    }
+
+    fn mark_notification(&mut self, target: Target, now: u64) -> Option<String> {
+        let offer = self.visible(target, now)?;
+        let reminder = self
+            .reminder
+            .as_ref()
+            .is_some_and(|r| r.version == offer.version && now >= r.after);
+        if !reminder && self.last_notified.as_deref() == Some(offer.version.as_str()) {
+            return None;
+        }
+        let version = offer.version.clone();
+        self.last_notified = Some(version.clone());
+        self.reminder = None;
+        Some(version)
+    }
+
     fn due(&self, now: u64, manual: bool) -> bool {
         self.last_attempt.is_none_or(|last| {
             now.saturating_sub(last) >= if manual { RETRY_PERIOD } else { CHECK_PERIOD }
@@ -377,12 +457,12 @@ impl Updates {
             last_notified: state.disk.last_notified.clone(),
             skipped: state.disk.skipped.clone(),
             remind_after: state.disk.reminder.as_ref().map(|r| r.after),
-            incompatible: state
+            pending_package: state
                 .disk
-                .cached
-                .as_ref()
-                .is_some_and(|o| o.newer_than(CURRENT) && o.compatible(target).is_empty()),
+                .pending_package(target)
+                .map(|o| o.version.clone()),
             notes: offer
+                .or_else(|| state.disk.pending_package(target))
                 .map(|o| o.notes.clone())
                 .filter(|text| !text.is_empty()),
             distribution: target.distribution,
@@ -400,7 +480,10 @@ impl Updates {
             }
             return format!("{RELEASES}/tag/v{}", offer.version);
         }
-        RELEASES.into()
+        state.disk.pending_package(target).map_or_else(
+            || RELEASES.into(),
+            |offer| format!("{RELEASES}/tag/v{}", offer.version),
+        )
     }
 }
 
@@ -452,19 +535,7 @@ pub fn dismiss(app: &AppHandle, skip: bool) -> Result<(), String> {
 }
 
 fn notification(app: &AppHandle, state: &mut State, mut next: DiskState) {
-    let now = crate::now();
-    let notice = next.visible(target(), now).and_then(|offer| {
-        let reminder = next
-            .reminder
-            .as_ref()
-            .is_some_and(|r| r.version == offer.version && now >= r.after);
-        (reminder || next.last_notified.as_deref() != Some(offer.version.as_str()))
-            .then(|| offer.version.clone())
-    });
-    if let Some(version) = notice.as_ref() {
-        next.last_notified = Some(version.clone());
-        next.reminder = None;
-    }
+    let notice = next.mark_notification(target(), crate::now());
     match state.save(next) {
         Ok(()) => {
             if let Some(version) = notice {
@@ -767,6 +838,84 @@ mod tests {
     }
 
     #[test]
+    fn waits_for_the_exact_package_in_a_partially_published_release() {
+        for (platform, arch, distribution, initial, added) in [
+            (
+                "windows",
+                "x64",
+                "setup",
+                "Windows-x64-Portable.exe",
+                "Windows-x64-Setup.exe",
+            ),
+            (
+                "windows",
+                "x64",
+                "portable",
+                "Windows-x64-Setup.exe",
+                "Windows-x64-Portable.zip",
+            ),
+            (
+                "windows",
+                "x64",
+                "portable",
+                "Windows-x64-Setup.exe",
+                "Windows-x64-Portable.exe",
+            ),
+            (
+                "linux",
+                "x86_64",
+                "appimage",
+                "Linux-x86_64.deb",
+                "Linux-x86_64.AppImage",
+            ),
+            (
+                "linux",
+                "x86_64",
+                "deb",
+                "Linux-x86_64.rpm",
+                "Linux-x86_64.deb",
+            ),
+            (
+                "linux",
+                "x86_64",
+                "rpm",
+                "Linux-x86_64.deb",
+                "Linux-x86_64.rpm",
+            ),
+        ] {
+            let target = Target {
+                platform,
+                arch,
+                distribution,
+            };
+            let unknown = Target {
+                distribution: "unknown",
+                ..target
+            };
+            let mut disk = DiskState {
+                cached: Some(offer("1.2.1", initial)),
+                ..DiskState::default()
+            };
+            assert!(disk.visible(unknown, 0).is_some());
+            assert!(disk.visible(target, 0).is_none());
+            assert_eq!(disk.pending_package(target).unwrap().version, "1.2.1");
+            assert!(disk.mark_notification(target, 0).is_none());
+            assert!(disk.last_notified.is_none());
+            disk.cached
+                .as_mut()
+                .unwrap()
+                .files
+                .extend(offer("1.2.1", added).files);
+            assert!(disk.pending_package(target).is_none());
+            assert_eq!(
+                disk.mark_notification(target, 86400).as_deref(),
+                Some("1.2.1")
+            );
+            assert!(disk.mark_notification(target, 172800).is_none());
+        }
+    }
+
+    #[test]
     fn website_schema_and_github_agree_on_distribution_and_validate_origin() {
         let offer = offer("1.2.1", "Linux-x86_64.deb");
         let raw = serde_json::json!({"schemaVersion":1,"stable":"1.2.1","release":{
@@ -782,7 +931,7 @@ mod tests {
             distribution: "unknown",
         };
         assert!(normalized.preferred(target).is_none());
-        assert_eq!(normalized.compatible(target).len(), 1);
+        assert!(normalized.compatible(target));
         assert!(classify(
             "v1.2.1",
             &normalized.files[0].file,

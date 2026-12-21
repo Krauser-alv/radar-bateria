@@ -1,10 +1,19 @@
-import {mkdir,writeFile} from 'node:fs/promises'
-import {join,resolve} from 'node:path'
+import {mkdir,readFile,writeFile} from 'node:fs/promises'
+import {dirname,join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 const endpoint='http://127.0.0.1:4444'
 const binary=resolve('src-tauri/target/debug/volt')
 const output=resolve('app-review-results/panel')
 await mkdir(output,{recursive:true})
+const profile=join(dirname(binary),'Volt-1.2-review')
+await mkdir(profile,{recursive:true})
+const settingsPath=join(profile,'settings.json')
+const previous=await readFile(settingsPath,'utf8').then(JSON.parse,error=>{
+ if(error.code==='ENOENT')return {}
+ throw error
+})
+await writeFile(settingsPath,JSON.stringify({...previous,version:3,retention:90,check_updates:false,update_prompt_seen:true}))
+
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 async function call(method,path,body){
  const response=await fetch(endpoint+path,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})})
@@ -54,6 +63,22 @@ try{
    }
   }
  }
+ await click('nav button',3)
+ await wait(()=>execute('document.querySelector(".shell")?.dataset.view==="settings"'))
+ const safety=await execute((() => {
+   const storage=[...document.querySelectorAll('details.settings-details')].find(detail=>detail.querySelector('summary')?.textContent.includes('Data and storage'));
+   if (!storage) return null;
+   storage.open=true;
+   const legacy=storage.innerText.includes('Your existing limit is still active') &&
+     storage.innerText.includes('Keep indefinitely');
+   const retention=Number(storage.querySelector('input[type=number]')?.value);
+   [...storage.querySelectorAll('button')].find(button=>button.textContent.includes('Open history')).click();
+   return {legacy,retention};
+ })())
+ assert.deepEqual(safety,{legacy:true,retention:90})
+ const periods=await wait(()=>execute('(()=>{const values=[...document.querySelectorAll(".field-grid select")].at(-1)?.options;return values?.length===7 ? [...values].map(option=>Number(option.value)) : null})()'))
+ assert.deepEqual(periods,[7,30,90,180,365,730,0])
+ await writeFile(join(output,'history-safety.json'),JSON.stringify({safety,periods},null,2))
 }finally{
  await writeFile(join(output,'checks.json'),JSON.stringify(checks,null,2))
  await call('DELETE',base).catch(()=>{})
