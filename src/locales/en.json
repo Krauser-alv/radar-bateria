@@ -505,6 +505,7 @@
   "discover.method.usb_receiver": "USB receiver",
   "discover.method.wired": "Wired",
   "discover.method.wireless": "Wireless",
+  "discover.xinput_slot": "XInput controller · Slot {slot}",
   "discover.method.xinput": "XInput",
   "discover.method.ble": "Bluetooth LE",
   "discover.method.system": "System",

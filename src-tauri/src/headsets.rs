@@ -486,7 +486,7 @@ fn transfer(
     None
 }
 
-fn read(path: &str) -> Option<(u8, bool)> {
+fn read(path: &str) -> Option<Option<(u8, bool)>> {
     let handle = Handle::valid(unsafe {
         CreateFileW(
             wide(path).as_ptr(),
@@ -513,50 +513,70 @@ fn read(path: &str) -> Option<(u8, bool)> {
     {
         return None;
     }
-    let event = Handle::valid(unsafe { CreateEventW(null(), 1, 0, null()) })?;
-    let mut request = vec![0u8; caps.OutputReportByteLength as usize];
-    request[..4].copy_from_slice(&[0x11, 0xff, 0x08, 0x0a]);
-    unsafe {
-        HidD_FlushQueue(handle.0);
-    }
-    if transfer(&handle, &event, 500, |io, bytes| unsafe {
-        WriteFile(handle.0, request.as_ptr(), request.len() as u32, bytes, io)
-    })? != request.len()
-    {
-        return None;
-    }
-    let mut frame = vec![0u8; caps.InputReportByteLength as usize];
-    let until = Instant::now() + Duration::from_millis(1500);
-    while let Some(remaining) = until.checked_duration_since(Instant::now()) {
-        let timeout = (remaining.as_millis() as u32).max(1);
-        let count = transfer(&handle, &event, timeout, |io, bytes| unsafe {
-            ReadFile(handle.0, frame.as_mut_ptr(), frame.len() as u32, bytes, io)
-        })?;
-        match decode(frame.get(..count)?, points) {
-            Response::Unrelated => {}
-            Response::Offline => return None,
-            Response::Battery(level, charging) => return Some((level, charging)),
+    // The outer value identifies the battery collection, even when the headset is silent.
+    Some((|| {
+        let event = Handle::valid(unsafe { CreateEventW(null(), 1, 0, null()) })?;
+        let mut request = vec![0u8; caps.OutputReportByteLength as usize];
+        request[..4].copy_from_slice(&[0x11, 0xff, 0x08, 0x0a]);
+        unsafe {
+            HidD_FlushQueue(handle.0);
         }
+        if transfer(&handle, &event, 500, |io, bytes| unsafe {
+            WriteFile(handle.0, request.as_ptr(), request.len() as u32, bytes, io)
+        })? != request.len()
+        {
+            return None;
+        }
+        let mut frame = vec![0u8; caps.InputReportByteLength as usize];
+        let until = Instant::now() + Duration::from_millis(1500);
+        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+            let timeout = (remaining.as_millis() as u32).max(1);
+            let count = transfer(&handle, &event, timeout, |io, bytes| unsafe {
+                ReadFile(handle.0, frame.as_mut_ptr(), frame.len() as u32, bytes, io)
+            })?;
+            match decode(frame.get(..count)?, points) {
+                Response::Unrelated => {}
+                Response::Offline => return None,
+                Response::Battery(level, charging) => return Some((level, charging)),
+            }
+        }
+        None
+    })())
+}
+
+fn receiver_groups(
+    paths: impl IntoIterator<Item = String>,
+    container: impl Fn(&str) -> Option<String>,
+) -> BTreeMap<String, Vec<(String, String)>> {
+    let mut groups: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for path in paths {
+        let Some(id) = receiver_id(&path.to_ascii_lowercase()) else {
+            continue;
+        };
+        let group =
+            container(&path).map_or_else(|| format!("hid:{id}"), |key| format!("usb:{key}"));
+        groups.entry(group).or_default().push((id, path));
     }
-    None
+    for paths in groups.values_mut() {
+        paths.sort();
+    }
+    groups
 }
 
 pub fn scan(at: u64) -> Vec<Device> {
-    let mut receivers: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for path in interfaces() {
-        if let Some(id) = receiver_id(&path.to_ascii_lowercase()) {
-            receivers.entry(id).or_default().push(path);
-        }
-    }
-    receivers
-        .into_iter()
-        .map(|(id, paths)| {
-            let (level, charging) = paths
-                .iter()
-                .find_map(|path| read(path))
-                .map_or((Level::Unknown, false), |(level, charging)| {
-                    (Level::Percent(level), charging)
-                });
+    receiver_groups(interfaces(), crate::devices::hid_container)
+        .into_values()
+        .map(|paths| {
+            let mut primary = None;
+            let battery = paths.iter().find_map(|(id, path)| {
+                let value = read(path)?;
+                primary.get_or_insert(id);
+                value
+            });
+            let id = primary.unwrap_or(&paths[0].0);
+            let (level, charging) = battery.map_or((Level::Unknown, false), |(level, charging)| {
+                (Level::Percent(level), charging)
+            });
             Device {
                 id: format!("g733:{id}"),
                 name: "G733 Gaming Headset".into(),
@@ -604,6 +624,29 @@ mod tests {
             receiver_id(&audio.replace("receiver", "other"))
         );
         assert!(receiver_id(&battery.replace("vid_046d", "vid_03f0")).is_none());
+        let auxiliary = audio.replace("mi_03", "mi_01");
+        let second_receiver = audio.replace("receiver", "other");
+        let grouped = receiver_groups(
+            [
+                audio.to_owned(),
+                battery.to_owned(),
+                auxiliary,
+                second_receiver,
+            ],
+            |path| {
+                Some(
+                    if path.contains("other") {
+                        "second"
+                    } else {
+                        "first"
+                    }
+                    .into(),
+                )
+            },
+        );
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped["usb:first"].len(), 3);
+        assert_eq!(grouped["usb:second"].len(), 1);
     }
 
     #[test]

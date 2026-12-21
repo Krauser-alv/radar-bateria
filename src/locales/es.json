@@ -505,6 +505,7 @@
   "discover.method.usb_receiver": "Receptor USB",
   "discover.method.wired": "Por cable",
   "discover.method.wireless": "Inalámbrico",
+  "discover.xinput_slot": "Mando XInput · Ranura {slot}",
   "discover.method.xinput": "XInput",
   "discover.method.ble": "Bluetooth LE",
   "discover.method.system": "Sistema",

@@ -27,7 +27,12 @@ function method(device){
   return [hardware && !(hardware==='bluetooth' && api==='ble')?t('discover.method.'+hardware):'',
     api?t('discover.method.'+api):''].filter(Boolean).join(' · ')
 }
-function deviceName(device){return props.settings.devices[device.id]?.alias || device.name}
+function deviceName(device){
+  const alias=props.settings.devices[device.id]?.alias
+  if(alias) return alias
+  const slot=/^xinput:([0-3])$/.exec(device.id)
+  return slot?t('discover.xinput_slot',{slot:Number(slot[1])+1}):device.name
+}
 function icon(device){return {...device,icon:props.settings.devices[device.id]?.icon}}
 function status(device){
   if(device.hidden) return t('discover.hidden')
