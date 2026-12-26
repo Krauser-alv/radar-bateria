@@ -79,9 +79,10 @@ jobs:
           DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
         run: node website/scripts/cloudflare.mjs
 
+  # GitHub Pages serves redirects only. Its protected environment accepts main.
   publish:
     needs: validate
-    if: needs.validate.outputs.commit != ''
+    if: needs.validate.outputs.commit != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
