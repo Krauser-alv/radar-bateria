@@ -1,3 +1,4 @@
+pub mod installer;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -17,6 +18,11 @@ const DOWNLOADS: &str = "https://github.com/Krauser-alv/radar-bateria/releases/d
 
 #[derive(Clone, Default, Serialize)]
 pub struct View {
+    pub auto_download: bool,
+    pub transfer: &'static str,
+    pub installed: bool,
+    pub show_news: bool,
+    pub news_pending: bool,
     pub checking: bool,
     pub checked: bool,
     pub failed: bool,
@@ -34,6 +40,11 @@ pub struct View {
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct DiskState {
+    auto_download: bool,
+    installing: Option<String>,
+    installed: bool,
+    running: Option<String>,
+    news_seen: Option<String>,
     last_attempt: Option<u64>,
     last_check: Option<u64>,
     last_notified: Option<String>,
@@ -55,6 +66,9 @@ pub struct Updates {
 
 #[derive(Default)]
 struct State {
+    transfer: installer::Transfer,
+    sending: bool,
+    retry_notice: u64,
     file: Option<PathBuf>,
     disk: DiskState,
     checking: bool,
@@ -384,6 +398,34 @@ impl Offer {
 }
 
 impl DiskState {
+    fn record_start(&mut self, current: &str) {
+        let previous = self.running.as_deref().or_else(|| {
+            self.cached
+                .as_ref()
+                .filter(|o| self.last_notified.as_ref() == Some(&o.version) && o.version == current)
+                .map(|_| "0.0.0")
+        });
+        if self.installing.as_deref() == Some(current)
+            || previous
+                .and_then(version)
+                .zip(version(current))
+                .is_some_and(|(old, new)| old < new)
+        {
+            self.installed = true;
+            self.installing = None;
+            self.skipped = None;
+            self.reminder = None;
+        }
+        self.running = Some(current.to_owned());
+    }
+    fn news_pending(&self) -> bool {
+        self.news_seen
+            .as_deref()
+            .and_then(version)
+            .zip(version(CURRENT))
+            .is_some_and(|(seen, current)| seen < current)
+    }
+
     fn visible<'a>(&'a self, target: Target, now: u64) -> Option<&'a Offer> {
         self.cached.as_ref().filter(|offer| {
             offer.newer_than(CURRENT)
@@ -442,13 +484,21 @@ impl Updates {
                 .collect();
         }
         state.file = Some(file);
-        state.disk = disk;
+        disk.record_start(CURRENT);
+        if state.save(disk.clone()).is_err() {
+            state.disk = disk;
+        }
     }
     pub fn view(&self) -> View {
         let state = self.state.lock().unwrap();
         let target = target();
         let offer = state.disk.visible(target, crate::now());
         View {
+            auto_download: state.disk.auto_download,
+            transfer: state.transfer.label(offer),
+            installed: state.disk.installed,
+            show_news: state.disk.news_seen.is_some(),
+            news_pending: state.disk.news_pending(),
             checking: state.checking,
             checked: state.disk.last_check.is_some(),
             failed: state.failed,
@@ -509,6 +559,67 @@ impl State {
     }
 }
 
+pub fn preference(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let updates = app.state::<Updates>();
+    let mut state = updates.state.lock().unwrap();
+    let mut next = state.disk.clone();
+    next.auto_download = enabled;
+    state.save(next)?;
+    drop(state);
+    if enabled {
+        installer::start(app, true)
+    }
+    Ok(())
+}
+pub fn ack(app: &AppHandle) -> Result<(), String> {
+    let updates = app.state::<Updates>();
+    let mut state = updates.state.lock().unwrap();
+    let mut next = state.disk.clone();
+    next.installed = false;
+    if next.news_seen.is_some() {
+        next.news_seen = Some(CURRENT.into());
+    }
+    state.save(next)
+}
+#[test]
+fn successful_update_requires_the_new_binary() {
+    let mut disk = DiskState::default();
+    disk.record_start("1.2.1");
+    assert!(!disk.installed);
+    disk.installing = Some("1.2.2".into());
+    disk.record_start("1.2.1");
+    assert!(!disk.installed);
+    disk.record_start("1.2.2");
+    assert!(disk.installed);
+    disk.installed = false;
+    disk.record_start("1.2.2");
+    assert!(!disk.installed);
+}
+pub fn news(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let updates = app.state::<Updates>();
+    let mut state = updates.state.lock().unwrap();
+    let mut next = state.disk.clone();
+    next.news_seen = enabled.then(|| CURRENT.to_owned());
+    state
+        .save(next)
+        .map_err(|_| crate::i18n::tr("updates.save_failed").to_string())
+}
+
+#[test]
+fn news_requires_opt_in_and_a_newer_installation() {
+    let mut disk: DiskState = serde_json::from_str("{}").unwrap();
+    assert!(!disk.news_pending());
+    for (last, expected) in [
+        ("1.0.0", true),
+        (CURRENT, false),
+        ("9999.0.0", false),
+        ("invalid", false),
+    ] {
+        disk.news_seen = Some(last.to_string());
+        assert_eq!(disk.news_pending(), expected);
+    }
+}
+
 pub fn dismiss(app: &AppHandle, skip: bool) -> Result<(), String> {
     let state = app.state::<Updates>();
     let mut state = state.state.lock().unwrap();
@@ -534,18 +645,53 @@ pub fn dismiss(app: &AppHandle, skip: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn notification(app: &AppHandle, state: &mut State, mut next: DiskState) {
-    let notice = next.mark_notification(target(), crate::now());
-    match state.save(next) {
-        Ok(()) => {
-            if let Some(version) = notice {
-                let handle = app.clone();
-                let _ =
-                    app.run_on_main_thread(move || crate::native::notify_update(&handle, &version));
-            }
-        }
-        Err(_) => state.failed = true,
+fn notification(app: &AppHandle, state: &mut State, next: DiskState) {
+    if state.save(next).is_err() {
+        state.failed = true;
+        return;
     }
+    send_notice(app, state);
+}
+
+fn send_notice(app: &AppHandle, state: &mut State) {
+    let now = crate::now();
+    if state.sending || now < state.retry_notice {
+        return;
+    }
+    let Some(offer) = state.disk.visible(target(), now) else {
+        return;
+    };
+    if state.disk.last_notified.as_ref() == Some(&offer.version)
+        && !state
+            .disk
+            .reminder
+            .as_ref()
+            .is_some_and(|r| r.version == offer.version && r.after <= now)
+    {
+        return;
+    }
+    let version = offer.version.clone();
+    state.sending = true;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let accepted = crate::native::notify_update(&version);
+        let updates = handle.state::<Updates>();
+        let mut state = updates.state.lock().unwrap();
+        state.sending = false;
+        if !accepted {
+            state.retry_notice = crate::now() + 3600;
+            return;
+        }
+        let mut next = state.disk.clone();
+        if next.mark_notification(target(), crate::now()).as_deref() == Some(&version) {
+            if state.save(next).is_err() {
+                state.retry_notice = crate::now() + 3600;
+            }
+            drop(state);
+            crate::refresh_native_language(&handle);
+            crate::changed(&handle);
+        }
+    });
 }
 
 pub fn request(app: &AppHandle, manual: bool) {
@@ -553,7 +699,15 @@ pub fn request(app: &AppHandle, manual: bool) {
     {
         let mut state = state.state.lock().unwrap();
         let now = crate::now();
-        if state.checking || !state.disk.due(now, manual) {
+        let retry = (state.failed || state.disk.last_attempt > state.disk.last_check)
+            && state
+                .disk
+                .last_attempt
+                .is_some_and(|last| now.saturating_sub(last) >= 3600);
+        if state.checking
+            || matches!(state.transfer, installer::Transfer::Installing)
+            || (!retry && !state.disk.due(now, manual))
+        {
             return;
         }
         let mut next = state.disk.clone();
@@ -561,6 +715,9 @@ pub fn request(app: &AppHandle, manual: bool) {
         if state.save(next).is_err() {
             state.failed = true;
             return;
+        }
+        if matches!(state.transfer, installer::Transfer::Failed) {
+            state.transfer = installer::Transfer::Idle;
         }
         state.checking = true;
         state.failed = false;
@@ -590,6 +747,7 @@ pub fn request(app: &AppHandle, manual: bool) {
                 Err(_) => state.failed = true,
             }
         }
+        installer::start(&handle, true);
         crate::refresh_native_language(&handle);
         crate::changed(&handle);
     });
@@ -597,24 +755,6 @@ pub fn request(app: &AppHandle, manual: bool) {
 }
 
 pub fn maybe_check(app: &AppHandle) {
-    let reminder_shown = {
-        let updates = app.state::<Updates>();
-        let mut state = updates.state.lock().unwrap();
-        let now = crate::now();
-        if state.disk.reminder.as_ref().is_some_and(|r| r.after <= now)
-            && state.disk.visible(target(), now).is_some()
-        {
-            let next = state.disk.clone();
-            notification(app, &mut state, next);
-            state.disk.reminder.is_none()
-        } else {
-            false
-        }
-    };
-    if reminder_shown {
-        crate::refresh_native_language(app);
-        crate::changed(app);
-    }
     let enabled = app
         .state::<crate::Shared>()
         .model
@@ -622,8 +762,16 @@ pub fn maybe_check(app: &AppHandle) {
         .unwrap()
         .settings
         .check_updates;
+    {
+        let updates = app.state::<Updates>();
+        let mut state = updates.state.lock().unwrap();
+        if enabled || state.disk.reminder.is_some() {
+            send_notice(app, &mut state)
+        }
+    }
     if enabled {
         request(app, false);
+        installer::start(app, true);
     }
 }
 

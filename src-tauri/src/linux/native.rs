@@ -186,7 +186,10 @@ pub fn startup_error(text: &str) {
 pub fn open_releases_from_app(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager;
     let url = app.state::<crate::updates::Updates>().link();
-    gio::AppInfo::launch_default_for_uri(&url, None::<&gio::AppLaunchContext>)
+    open_link(None, &url)
+}
+pub fn open_link(_: Option<&WebviewWindow>, url: &str) -> Result<(), String> {
+    gio::AppInfo::launch_default_for_uri(url, None::<&gio::AppLaunchContext>)
         .map_err(|error| error.to_string())
 }
 pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
@@ -201,36 +204,36 @@ pub fn open_data_folder(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("{} ({error})", crate::i18n::tr("data.folder_error")))
 }
 
-pub fn notify_update(_: &AppHandle, version: &str) {
+pub fn notify_update(version: &str) -> bool {
     use gio::glib::variant::ToVariant;
     let text = crate::i18n::tr("updates.available").replace("{version}", version);
-    tauri::async_runtime::spawn_blocking(move || {
-        let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-            return;
-        };
-        let mut hints = std::collections::BTreeMap::new();
-        hints.insert("urgency", 0u8.to_variant());
-        let args = (
-            "Radar de Batería",
-            0u32,
-            "battery",
-            "Radar de Batería",
-            text,
-            Vec::<String>::new(),
-            hints,
-            6000i32,
-        )
-            .to_variant();
-        let _ = bus.call_sync(
-            Some("org.freedesktop.Notifications"),
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-            "Notify",
-            Some(&args),
-            None,
-            gio::DBusCallFlags::NONE,
-            3000,
-            gio::Cancellable::NONE,
-        );
-    });
+
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return false;
+    };
+    let mut hints = std::collections::BTreeMap::new();
+    hints.insert("urgency", 0u8.to_variant());
+    let args = (
+        "Radar de Batería",
+        0u32,
+        "battery",
+        "Radar de Batería",
+        text,
+        Vec::<String>::new(),
+        hints,
+        6000i32,
+    )
+        .to_variant();
+    bus.call_sync(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "Notify",
+        Some(&args),
+        None,
+        gio::DBusCallFlags::NONE,
+        3000,
+        gio::Cancellable::NONE,
+    )
+    .is_ok()
 }

@@ -566,12 +566,13 @@ pub fn startup_error(text: &str) {
 pub fn open_releases_from_app(app: &AppHandle) -> Result<(), String> {
     let window = app.get_webview_window("main");
     let url = app.state::<crate::updates::Updates>().link();
-    open_releases_link(window.as_ref().and_then(hwnd).unwrap_or(null_mut()), &url)
+    open_link(window.as_ref(), &url)
 }
 pub fn open_releases(window: &WebviewWindow) -> Result<(), String> {
     open_releases_from_app(window.app_handle())
 }
-fn open_releases_link(owner: HWND, url: &str) -> Result<(), String> {
+pub fn open_link(window: Option<&WebviewWindow>, url: &str) -> Result<(), String> {
+    let owner = window.and_then(hwnd).unwrap_or(null_mut());
     let result = unsafe {
         ShellExecuteW(
             owner,
@@ -609,7 +610,7 @@ pub fn open_data_folder(path: &Path) -> Result<(), String> {
     }
 }
 
-pub fn notify_update(_: &AppHandle, version: &str) {
+pub fn notify_update(version: &str) -> bool {
     use windows::{
         core::HSTRING,
         Data::Xml::Dom::XmlDocument,
@@ -621,9 +622,10 @@ pub fn notify_update(_: &AppHandle, version: &str) {
         doc.LoadXml(&HSTRING::from(markup))?;
         Ok(doc)
     });
-    let _ = xml.and_then(|doc| {
+    xml.and_then(|doc| {
         let toast = ToastNotification::CreateToastNotification(&doc)?;
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from("dev.krauser.volt"))?
             .Show(&toast)
-    });
+    })
+    .is_ok()
 }

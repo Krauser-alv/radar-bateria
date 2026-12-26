@@ -733,6 +733,7 @@ fn app_title() -> &'static str {
     }
 }
 pub fn show_panel(app: &AppHandle) {
+    updates::maybe_check(app);
     if let Some(w) = app.get_webview_window("main") {
         native::round_panel_corners(&w);
         let _ = w.show();
@@ -1189,8 +1190,6 @@ fn action(
     value: Option<String>,
 ) -> Result<(), String> {
     let app = window.app_handle();
-    #[cfg(feature = "custom-protocol")]
-    let _ = value;
     match kind.as_str() {
         "refresh" | "discover" => {
             let mut model = state.model.lock().unwrap();
@@ -1216,10 +1215,22 @@ fn action(
         "edit" => edit(app),
         "stop_edit" => stop_edit(app),
         "toggle" => toggle(app),
+        "download_update" => updates::installer::start(app, false),
+        "install_update" => updates::installer::install(app)?,
+        "auto_download" => updates::preference(app, true)?,
+        "manual_download" => updates::preference(app, false)?,
+        "ack_update" => updates::ack(app)?,
         "check_updates" => updates::request(app, true),
         "skip_update" => updates::dismiss(app, true)?,
         "remind_update" => updates::dismiss(app, false)?,
         "open_releases" => native::open_releases(&window)?,
+        "enable_news" => updates::news(app, true)?,
+        "disable_news" => updates::news(app, false)?,
+        "about_link" => {
+            let url = about_link(value.as_deref().unwrap_or_default())
+                .ok_or_else(|| i18n::tr("native.unknown_action").to_string())?;
+            native::open_link(Some(&window), url)?;
+        }
         #[cfg(target_os = "linux")]
         "compact_indicator" => {
             let mut model = state.model.lock().unwrap();
@@ -1251,7 +1262,7 @@ fn action(
             changed(app);
         }
         "updates" => {
-            let _ = native::open_releases_from_app(app);
+            show_panel(app);
         }
         "quit" => panel::request(app, panel::Departure::Quit),
         _ => return Err(i18n::tr("native.unknown_action").into()),
@@ -1976,12 +1987,45 @@ fn workers(app: &AppHandle) {
     });
 }
 
+fn about_link(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "web_es" => "https://batteryradar.pages.dev/es/",
+        "web_en" => "https://batteryradar.pages.dev/en/",
+        "notes_es" => "https://batteryradar.pages.dev/es/#versiones",
+        "notes_en" => "https://batteryradar.pages.dev/en/#versiones",
+        "bug" => "https://github.com/Krauser-alv/radar-bateria/issues/new?title=%5BBug%5D%20",
+        "idea" => "https://github.com/Krauser-alv/radar-bateria/issues/new?title=%5BIdea%5D%20",
+        "project" => "https://github.com/Krauser-alv/radar-bateria",
+        "credits" => "https://github.com/Krauser-alv/radar-bateria/blob/main/LICENSE-BATTERY-HUB",
+        "licenses" => {
+            "https://github.com/Krauser-alv/radar-bateria/blob/main/docs/LICENCIAS-TERCEROS.md"
+        }
+        _ => return None,
+    })
+}
+#[test]
+fn about_opens_only_known_destinations() {
+    for key in [
+        "web_es", "web_en", "notes_es", "notes_en", "bug", "idea", "project", "credits", "licenses",
+    ] {
+        let url = about_link(key).unwrap();
+        assert!(
+            url.starts_with("https://batteryradar.pages.dev/")
+                || url.starts_with("https://github.com/Krauser-alv/radar-bateria")
+        );
+    }
+    for key in ["", "https://example.org", "bug?body=private", "file:///tmp"] {
+        assert_eq!(about_link(key), None)
+    }
+}
+
 fn main() {
     let Some(instance) = native::instance() else {
         return;
     };
     let activation = instance.signal;
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(panel::Lifecycle::default())
         .manage(updates::Updates::default())
         .manage(data::Actions::default())

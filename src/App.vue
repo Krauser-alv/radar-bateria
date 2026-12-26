@@ -11,6 +11,7 @@ import {usePreferences} from './usePreferences.js'
 
 const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
 const History=defineAsyncComponent(()=>import('./History.vue'))
+const AboutView=defineAsyncComponent(()=>import('./AboutView.vue'))
 const SettingsView=defineAsyncComponent(()=>import('./SettingsView.vue'))
 const DiscoverDevices=defineAsyncComponent(()=>import('./DiscoverDevices.vue'))
 const SetupCalibration=defineAsyncComponent(()=>import('./SetupCalibration.vue'))
@@ -302,13 +303,13 @@ async function checkDevice(){diagnostic.value=true;await search()}
     <WindowBar @error="report" @minimized="minimized=$event"/>
     <aside class="sidebar">
       <nav :aria-label="t('ui.secciones')">
-        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='devices' && page==='history')?'page':undefined" @click="id==='health'?openHealth():page=id">
+        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='settings' && page==='about' || id==='devices' && page==='history')?'page':undefined" @click="id==='health'?openHealth():page=id">
           <component :is="icon" :size="18"/>{{title}}
         </button>
       </nav>
     </aside>
-    <main class="workspace">
-      <div class="view-content" :class="{'settings-content':page==='settings','devices-content':page==='devices'}">
+    <main class="workspace" :inert="snapshot.updates?.transfer==='installing'">
+      <div class="view-content" :class="{'settings-content':page==='settings' || page==='about','devices-content':page==='devices'}">
       <div v-if="saveIssue" class="feedback error save-issue" role="alert">
         <p>{{t('ui.no_se_guardaron_los_ajustes')}} {{saveIssue}}</p>
         <button type="button" class="button" @click="save">{{t('ui.reintentar_guardado')}}</button>
@@ -322,7 +323,11 @@ async function checkDevice(){diagnostic.value=true;await search()}
           <button @click="settings.update_prompt_seen=true">{{t('updates.decline')}}</button>
         </div>
       </div>
-      <div v-if="snapshot.updates?.available && page!=='settings'" class="feedback" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button @click="page='settings'">{{t('updates.releases')}}</button></div>
+      <div v-if="(snapshot.updates?.installed || snapshot.updates?.news_pending) && ready && page==='devices'" class="feedback update-consent">
+        <div><strong>{{t(snapshot.updates.installed?'update.success':'about.installed',{version:snapshot.diagnostic.version})}}</strong><p v-if="snapshot.updates.news_pending">{{t('about.summary')}}</p></div>
+        <button @click="action('ack_update')">{{t('about.dismiss')}}</button>
+      </div>
+      <div v-if="snapshot.updates?.available && page!=='settings' && page!=='about'" class="feedback" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button @click="page='about'">{{t('update.review')}}</button></div>
       <DevicesView :monitor-mic="native && ready && panelVisible" v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"
@@ -350,7 +355,8 @@ async function checkDevice(){diagnostic.value=true;await search()}
         <History :native="native" :visible="panelVisible" :enabled="settings.history" :on-error="report" :revision="historyRevision" :initial-device="historyDevice" :initial-days="historyDays"/>
       </template>
 
-      <SettingsView v-else v-model:placement-key="placementKey" v-model:shortcut-draft="shortcutDraft"
+      <AboutView v-else-if="page==='about'" :native="native" :settings="settings" :snapshot="snapshot" :action="action" @back="page='settings'"/>
+      <SettingsView v-else @about="page='about'" v-model:placement-key="placementKey" v-model:shortcut-draft="shortcutDraft"
         :settings="settings" :profile="profile" :snapshot="snapshot" :selectable-devices="selectableDevices" :ready="ready"
         :native="native" :searching="searching" :flush="save" :reload="sync" :diagnostic="diagnostic" :prefs="prefs" :action="action"
         @check-device="checkDevice" @open-history="openHistory()" @notice="notice=$event"/>

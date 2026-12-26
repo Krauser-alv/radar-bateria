@@ -1,9 +1,10 @@
 <script setup>
-import {t,systemLanguage,regionalLocale} from './i18n.js'
+import {t,systemLanguage} from './i18n.js'
 import {computed} from 'vue'
+import UpdateSettings from './UpdateSettings.vue'
 import DataSettings from './DataSettings.vue'
 import {version} from '../package.json'
-import {ChevronDown,Monitor,Move} from 'lucide-vue-next'
+import {ChevronDown,Info,Monitor,Move} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
 import Segmented from './Segmented.vue'
 import SettingRow from './SettingRow.vue'
@@ -12,7 +13,7 @@ import {appName,clone,labels,levelText,samples,selected} from './model.js'
 
 const props=defineProps({settings:Object,profile:Object,snapshot:Object,selectableDevices:Array,
   ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function,flush:Function,reload:Function})
-const emit=defineEmits(['check-device','open-history','notice'])
+const emit=defineEmits(['about','check-device','open-history','notice'])
 const linux=computed(()=>props.snapshot.diagnostic?.platform==='linux')
 const caps=computed(()=>props.snapshot.hud_capabilities ?? {floating:!linux.value,transparency:!linux.value,click_through:!linux.value,positioning:!linux.value,multi_monitor:!linux.value,global_shortcut:!linux.value,fullscreen_detection:!linux.value,drag:!linux.value,compact:linux.value})
 const placementKey=defineModel('placementKey',{type:String,required:true})
@@ -24,7 +25,6 @@ const demoControl=computed(()=>import.meta.env.DEV ? {
   toggle:()=>props.action('demo',props.snapshot.demo?'0':'2'),
 } : null)
 const previewRows=computed(()=>import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows)
-const lastCheck=computed(()=>props.snapshot.updates?.last_check?new Intl.DateTimeFormat(regionalLocale.value,{dateStyle:"medium",timeStyle:"short"}).format(props.snapshot.updates.last_check*1000):null)
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
 
 const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
@@ -46,7 +46,7 @@ function setNumber(object,key,event,min,max){
 </script>
 
 <template>
-  <header class="view-heading"><h1>{{t('ui.ajustes')}}</h1></header>
+  <header class="view-heading"><h1>{{t('ui.ajustes')}}</h1><button class="open-about" @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button></header>
   <div class="settings-layout">
     <div class="settings-column">
 
@@ -205,35 +205,17 @@ function setNumber(object,key,event,min,max){
       </section>
 
       </template>
+      <template v-if="native">
+        <h2 class="group-label">{{t('about.updates')}}</h2>
+        <section class="card settings-card">
+          <UpdateSettings :settings="settings" :snapshot="snapshot" :action="action"/>
+        </section>
+      </template>
       <h2 class="group-label">{{t('ui.ayuda')}}</h2>
       <section class="card settings-card">
-        <SettingRow v-if="native" :title="t('updates.auto')" :hint="t('updates.auto_hint')"><SwitchControl :model-value="settings.check_updates" :label="t('updates.auto')" @update:model-value="settings.update_prompt_seen=true;settings.check_updates=$event"/></SettingRow>
-        <SettingRow v-if="native" :title="t('updates.check')">
-          <button :disabled="snapshot.updates?.checking" @click="action('check_updates')">{{t(snapshot.updates?.checking?'ui.comprobando':'updates.check')}}</button>
+        <SettingRow :title="t('about.support')" :hint="t('about.links')">
+          <button @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button>
         </SettingRow>
-        <div v-if="native" class="settings-row update-summary">
-          <div>
-            <p v-if="lastCheck">{{t('updates.last_check',{date:lastCheck})}}</p>
-            <p v-if="snapshot.updates?.available" role="status">{{t('updates.available',{version:snapshot.updates.available})}}</p>
-            <p v-else-if="snapshot.updates?.failed" role="status">{{t('updates.failed')}}</p>
-            <p v-else-if="snapshot.updates?.pending_package">{{t('updates.incompatible',{version:snapshot.updates.pending_package})}}</p>
-            <p v-else-if="snapshot.updates?.remind_after">{{t('updates.reminder_set')}}</p>
-            <p v-else-if="snapshot.updates?.skipped">{{t('updates.skipped',{version:snapshot.updates.skipped})}}</p>
-            <p v-else-if="snapshot.updates?.checked">{{t('updates.current')}}</p>
-            <p v-if="snapshot.updates?.distribution && snapshot.updates.distribution!=='unknown'">{{t('updates.distribution',{format:t('updates.format.'+snapshot.updates.distribution)})}}</p>
-            <p v-if="snapshot.updates?.package">{{snapshot.updates.package}}</p>
-            <details v-if="snapshot.updates?.notes">
-              <summary>{{t('updates.whats_new')}}</summary>
-              <p class="update-notes">{{snapshot.updates.notes}}</p>
-            </details>
-            <div v-if="snapshot.updates?.available" class="actions">
-              <button @click="action('open_releases')">{{t(snapshot.updates.package?'updates.package':'updates.releases')}}</button>
-              <button @click="action('skip_update')">{{t('updates.skip')}}</button>
-              <button @click="action('remind_update')">{{t('updates.remind')}}</button>
-            </div>
-            <button v-else-if="snapshot.updates?.pending_package" @click="action('open_releases')">{{t('updates.releases')}}</button>
-          </div>
-        </div>
         <SettingRow :title="t('ui.buscar_problemas')" :hint="t('ui.repite_la_deteccion_y_comprueba_las_lecturas_de_tus_dispositivos')">
           <button :disabled="searching" @click="$emit('check-device')">{{searching?t('ui.comprobando'):t('ui.comprobar')}}</button>
         </SettingRow>
