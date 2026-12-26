@@ -27,7 +27,7 @@ fn muted(links: &Links, inputs: &[(String, bool)]) -> Vec<String> {
             let mut matching = inputs.iter().filter(|(k, _)| k == *key);
             matching.next().is_some_and(|(_, mute)| *mute)
                 && matching.next().is_none()
-                && links.values().filter(|k| k == *key).count() == 1
+                && links.values().filter(|k| k == key).count() == 1
         })
         .map(|(id, _)| id.clone())
         .collect()
