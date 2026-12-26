@@ -48,7 +48,7 @@ function toggle(value){
     </details>
     <div class="update-actions" v-if="!busy">
       <template v-if="info.available">
-        <button v-if="info.package" class="primary-update" @click="action(ready?'install_update':'download_update')">
+        <button v-if="info.package && info.distribution!=='unknown'" class="primary-update" @click="action(ready?'install_update':'download_update')">
           <component :is="ready?RefreshCw:Download" :size="15"/>{{t(ready?'update.install':'updates.package')}}
         </button>
         <button v-else @click="action('open_releases')">{{t('updates.releases')}}</button>

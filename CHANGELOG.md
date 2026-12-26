@@ -1,5 +1,15 @@
 # Cambios / Changelog
 
+## 1.2.2 · Actualizaciones y ayuda
+
+- En Ajustes puedes activar los avisos diarios y la descarga automática. Radar verifica la firma y la versión antes de instalar. Tú decides cuándo reiniciar.
+- El panel mantiene visible el aviso y confirma la nueva versión cuando arranca.
+- Acerca de Radar reúne las novedades, la ayuda, los créditos de Battery Hub y los enlaces para enviar comentarios.
+
+### Cómo pasar a la 1.2.2
+- Si usas una versión anterior, haz un respaldo y cierra Radar. Descarga e instala esta versión una vez con la misma edición. En la portátil, conserva app/Volt-data.
+- La actualización integrada estará disponible para las siguientes versiones firmadas. En Linux, los paquetes DEB y RPM necesitan autorización del sistema mediante pkexec.
+
 ## 1.2.1 · Dispositivos y lecturas
 
 - Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar.

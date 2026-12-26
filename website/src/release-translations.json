@@ -1,4 +1,26 @@
 {
+  "1.2.2": {
+    "sourceTitle": "Radar de Batería 1.2.2 · Actualizaciones y ayuda",
+    "title": "Radar de Batería 1.2.2 · Updates and help",
+    "source": [
+      "Actualizaciones desde Radar",
+      "En Ajustes puedes activar los avisos diarios y la descarga automática. Radar verifica la firma y la versión antes de instalar. Tú decides cuándo reiniciar.",
+      "El panel mantiene visible el aviso y confirma la nueva versión cuando arranca.",
+      "Acerca de Radar reúne las novedades, la ayuda, los créditos de Battery Hub y los enlaces para enviar comentarios.",
+      "Cómo pasar a la 1.2.2",
+      "Si usas una versión anterior, haz un respaldo y cierra Radar. Descarga e instala esta versión una vez con la misma edición. En la portátil, conserva app/Volt-data.",
+      "La actualización integrada estará disponible para las siguientes versiones firmadas. En Linux, los paquetes DEB y RPM necesitan autorización del sistema mediante pkexec."
+    ],
+    "notes": [
+      "In-app updates",
+      "Turn on daily notifications and automatic downloads in Settings. Radar verifies the signature and version before installing. You decide when to restart.",
+      "The dashboard keeps the update notice visible and confirms the new version at launch.",
+      "About Radar brings together release notes, support, Battery Hub credits and feedback links.",
+      "How to get 1.2.2",
+      "If you use an earlier version, back up your data and close Radar. Download and install this version once using the same edition. Keep app/Volt-data for portable installations.",
+      "The built-in updater will be available for subsequent signed releases. On Linux, DEB and RPM updates require system approval through pkexec."
+    ]
+  },
   "1.2.1": {
     "sourceTitle": "Radar de Batería 1.2.1 · Dispositivos y lecturas",
     "title": "Radar de Batería 1.2.1 · Devices and readings",

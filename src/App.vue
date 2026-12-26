@@ -316,18 +316,18 @@ async function checkDevice(){diagnostic.value=true;await search()}
       </div>
       <p v-if="error || snapshot.message || snapshot.diagnostic?.upower_error" class="feedback error" role="alert">{{error || snapshot.message || snapshot.diagnostic?.upower_error}}</p>
       <p v-if="notice" class="feedback" role="status">{{notice}}</p>
-      <div v-if="native && ready && !settings.update_prompt_seen && !settings.check_updates" class="feedback update-consent">
+      <div v-if="native && ready && page==='devices' && !snapshot.updates?.installed && !settings.update_prompt_seen && !settings.check_updates" class="feedback update-consent">
         <p>{{t('updates.consent')}}</p>
         <div class="actions">
-          <button @click="settings.update_prompt_seen=true;settings.check_updates=true">{{t('updates.enable')}}</button>
-          <button @click="settings.update_prompt_seen=true">{{t('updates.decline')}}</button>
+          <button class="button" @click="settings.update_prompt_seen=true;settings.check_updates=true">{{t('updates.enable')}}</button>
+          <button class="button" @click="settings.update_prompt_seen=true">{{t('updates.decline')}}</button>
         </div>
       </div>
       <div v-if="(snapshot.updates?.installed || snapshot.updates?.news_pending) && ready && page==='devices'" class="feedback update-consent">
         <div><strong>{{t(snapshot.updates.installed?'update.success':'about.installed',{version:snapshot.diagnostic.version})}}</strong><p v-if="snapshot.updates.news_pending">{{t('about.summary')}}</p></div>
-        <button @click="action('ack_update')">{{t('about.dismiss')}}</button>
+        <button class="button" @click="action('ack_update')">{{t('about.dismiss')}}</button>
       </div>
-      <div v-if="snapshot.updates?.available && page!=='settings' && page!=='about'" class="feedback" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button @click="page='about'">{{t('update.review')}}</button></div>
+      <div v-if="snapshot.updates?.available && page!=='settings' && page!=='about'" class="feedback update-consent" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button class="button" @click="page='about'">{{t('update.review')}}</button></div>
       <DevicesView :monitor-mic="native && ready && panelVisible" v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"

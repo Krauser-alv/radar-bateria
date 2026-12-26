@@ -550,7 +550,7 @@
   "update.installing": "Installing the update…",
   "update.downloading": "Downloading and verifying…",
   "update.ready": "Radar {version} is ready to install",
-  "update.initial": "Check for a new version",
+  "update.initial": "No update checks yet",
   "update.verified": "Signature verified. Radar will close and reopen after updating.",
   "update.permission": "Your system will ask for permission to install.",
   "update.install": "Install and restart Radar",
