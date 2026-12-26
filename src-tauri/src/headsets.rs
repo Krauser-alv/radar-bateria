@@ -563,10 +563,10 @@ fn receiver_groups(
     groups
 }
 
-pub fn scan(at: u64) -> Vec<Device> {
+pub fn scan(at: u64, links: &mut crate::microphone::Links) -> Vec<Device> {
     receiver_groups(interfaces(), crate::devices::hid_container)
-        .into_values()
-        .map(|paths| {
+        .into_iter()
+        .map(|(group, paths)| {
             let mut primary = None;
             let battery = paths.iter().find_map(|(id, path)| {
                 let value = read(path)?;
@@ -574,6 +574,9 @@ pub fn scan(at: u64) -> Vec<Device> {
                 value
             });
             let id = primary.unwrap_or(&paths[0].0);
+            if let Some(key) = group.strip_prefix("usb:").filter(|_| battery.is_some()) {
+                links.insert(format!("g733:{id}"), key.to_owned());
+            }
             let (level, charging) = battery.map_or((Level::Unknown, false), |(level, charging)| {
                 (Level::Percent(level), charging)
             });

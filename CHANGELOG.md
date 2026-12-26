@@ -3,6 +3,7 @@
 ## 1.2.1 · Dispositivos y lecturas
 
 - Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar.
+- Los audífonos compatibles muestran un micrófono tachado junto a la carga cuando el sistema confirma el silencio. Sin icono, el estado puede ser desconocido. En Linux se requiere pactl con salida JSON.
 - Radar identifica el origen de la lectura, incluido UPower en Linux. Un 100 % indica carga completa. La autonomía se estima a partir del historial y el desgaste requiere datos de capacidad.
 - En Windows, la búsqueda manual vuelve a consultar los servicios Bluetooth compatibles.
 

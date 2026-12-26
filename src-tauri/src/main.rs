@@ -15,6 +15,7 @@ mod history;
 #[cfg_attr(target_os = "linux", path = "linux/hud.rs")]
 mod hud;
 mod i18n;
+mod microphone;
 #[cfg_attr(target_os = "linux", path = "linux/native.rs")]
 mod native;
 mod panel;
@@ -1985,6 +1986,7 @@ fn main() {
         .manage(updates::Updates::default())
         .manage(data::Actions::default())
         .invoke_handler(tauri::generate_handler![
+            microphone::muted_headsets,
             snapshot,
             card_history,
             panel::panel_lifecycle,

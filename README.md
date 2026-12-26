@@ -32,9 +32,9 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 
 ## Novedades de la 1.2.1 / What’s new
 
-Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar. Radar identifica el origen de la lectura, incluido UPower en Linux. Un 100 % indica carga completa. La autonomía se estima a partir del historial y el desgaste requiere datos de capacidad.
+Añadir todos incorpora los dispositivos compatibles nuevos de una vez. Los ocultos se recuperan individualmente con Volver a mostrar. Los audífonos compatibles muestran un micrófono tachado junto a la carga cuando el sistema confirma el silencio. Sin icono, el estado puede ser desconocido. En Linux se requiere pactl con salida JSON. Radar identifica el origen de la lectura, incluido UPower en Linux. Un 100 % indica carga completa. La autonomía se estima a partir del historial y el desgaste requiere datos de capacidad.
 
-Add all tracks newly detected compatible devices at once. Use Show again to restore individual hidden devices. Radar identifies the reading source, including UPower on Linux. A 100% reading means fully charged. Runtime estimates use your history and measuring wear requires capacity data.
+Add all tracks newly detected compatible devices at once. Use Show again to restore individual hidden devices. Supported headsets show a crossed-out microphone next to the battery level when the system reports mute. Without the icon the status may be unknown. Linux requires pactl with JSON output. Radar identifies the reading source, including UPower on Linux. A 100% reading means fully charged. Runtime estimates use your history and measuring wear requires capacity data.
 
 ## Instalación
 

@@ -166,7 +166,14 @@ fn property(node: u32, key: &Property) -> Option<Vec<u8>> {
 fn hid_node(path: &str) -> Option<u32> {
     let mut fields = path.split('#');
     fields.next()?;
-    let id = crate::native::wide(&format!("HID\\{}\\{}", fields.next()?, fields.next()?));
+    let id = format!("HID\\{}\\{}", fields.next()?, fields.next()?);
+    locate(&id)
+}
+pub fn node_container(id: &str) -> Option<String> {
+    container(locate(id)?)
+}
+fn locate(id: &str) -> Option<u32> {
+    let id = crate::native::wide(id);
     let mut node = 0;
     if unsafe { CM_Locate_DevNodeW(&mut node, id.as_ptr(), 0) } != 0 {
         return None;
@@ -533,7 +540,23 @@ pub fn other(
     let (mut readings, unreadable): (Vec<_>, Vec<_>) =
         found.into_iter().partition(|d| d.level.valid());
     // The receiver is itself evidence even when the supported headset cannot reply.
-    readings.extend(crate::headsets::scan(at));
+    let mut links = crate::microphone::Links::new();
+    if readings
+        .iter()
+        .any(|d| d.category == "headset" && d.id.starts_with("bt:"))
+    {
+        for (key, id) in bluetooth_containers() {
+            if let Some(id) = id.filter(|id| {
+                readings
+                    .iter()
+                    .any(|d| d.category == "headset" && &d.id == id)
+            }) {
+                links.insert(id, key);
+            }
+        }
+    }
+    readings.extend(crate::headsets::scan(at, &mut links));
+    crate::microphone::replace(links);
     let candidates = unreadable
         .into_iter()
         .map(|device| crate::device_catalog::Candidate {

@@ -47,6 +47,7 @@ impl ScanError {
 pub struct Scan {
     pub devices: Vec<Device>,
     pub discovery: Vec<crate::device_catalog::Candidate>,
+    mic_links: crate::microphone::Links,
     pub hid_links: Vec<(String, String)>,
     pub internal: InternalScan,
     pub error: Option<ScanError>,
@@ -66,7 +67,13 @@ pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
 }
 
 pub fn other(at: u64, bluetooth: bool, discovery: bool) -> Result<Scan, ScanError> {
-    collect(at, bluetooth, false, discovery)
+    let mut scan = collect(at, bluetooth, false, discovery);
+    crate::microphone::replace(
+        scan.as_mut()
+            .map(|s| std::mem::take(&mut s.mic_links))
+            .unwrap_or_default(),
+    );
+    scan
 }
 
 pub fn power(at: u64) -> Result<InternalScan, ScanError> {
@@ -310,6 +317,13 @@ fn scan<'a>(
                             result
                                 .hid_links
                                 .push((native.to_owned(), device.id.clone()));
+                        }
+                        if device.category == "headset" {
+                            if let Some(key) = ["NativePath", "Serial"].iter().find_map(|k| {
+                                crate::microphone::platform::key(props.get(*k)?.str()?)
+                            }) {
+                                result.mic_links.insert(device.id.clone(), key);
+                            }
                         }
                         result.devices.push(device);
                     } else if let Some(device) = discovery

@@ -334,6 +334,7 @@ nav button { min-height: 39px; }
 .card-title strong { flex: 1; min-width: 0; font-size: 14px; }
 .charge-reading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 9px; }
 .charge-reading small { font-size: 11px; }
+.mic-muted { display: inline-flex; align-items: center; color: var(--text); }
 .charge-value { display: inline-flex; align-items: center; gap: 5px; font-size: 38px; font-weight: 660; letter-spacing: -.07em; line-height: 1; font-variant-numeric: tabular-nums; }
 [data-tone="low"] .charge-value, [data-tone="critical"] .charge-value { color: var(--state); }
 .charge-value.text-level { font-size: 21px; letter-spacing: -.03em; }
