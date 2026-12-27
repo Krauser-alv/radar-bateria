@@ -12,6 +12,12 @@ export function matchesDiscovery(device, filter, query, labels=[]){
   return normalize(query.trim()).split(/\s+/).every(word=>index.includes(word))
 }
 
+// XInput's wired report describes the current power source. It does not establish
+// that the controller lacks a battery when used wirelessly.
+function hasTemporaryWiredPower(device){
+  return device.level==='wired' && device.source==='xinput'
+}
+
 function hasBattery(level) {
   return (Number.isInteger(level?.percent) && level.percent>=0 && level.percent<=100) ||
     (Number.isInteger(level?.tier) && level.tier>=0 && level.tier<=3)
@@ -51,7 +57,7 @@ export function discoveryGroups(snapshot, settings) {
     else if(device.source==='hid' || device.source==='linux_hid') status='manual_only'
     const row={...device,status,hidden,known:known.has(device.id),tracked:tracked(device.id)}
     if(row.tracked && !hidden) registered.push(row)
-    else if(battery || device.level==='wired') compatible.push(row)
+    else if(battery || hasTemporaryWiredPower(device)) compatible.push(row)
     else other.push(row)
   }
   for(const device of known.values()) {

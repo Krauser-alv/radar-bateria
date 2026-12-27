@@ -15,6 +15,7 @@ mod health_view;
 mod history;
 #[cfg_attr(target_os = "linux", path = "linux/hud.rs")]
 mod hud;
+mod hud_runtime;
 mod i18n;
 mod microphone;
 #[cfg_attr(target_os = "linux", path = "linux/native.rs")]
@@ -64,6 +65,7 @@ struct Row {
     level: domain::Level,
     charging: bool,
     low: bool,
+    runtime: Option<history::BatteryTime>,
     mic_muted: Option<bool>,
     #[serde(skip)]
     mic_highlight: bool,
@@ -164,6 +166,7 @@ struct Model {
     hud_capabilities: HudCapabilities,
     reduce_transparency: bool,
     native_brand: (domain::Palette, domain::AppIcon),
+    hud_runtime: BTreeMap<String, hud_runtime::Cached>,
     compact_open: bool,
     pads: Vec<Device>,
     other: Vec<Device>,
@@ -206,6 +209,7 @@ struct Model {
 struct Shared {
     model: Mutex<Model>,
     health_cache: Mutex<Option<health_view::Cached>>,
+    hud_runtime_busy: AtomicBool,
     refresh: AtomicBool,
     other_updated: AtomicBool,
     #[cfg(windows)]
@@ -519,6 +523,11 @@ impl Model {
                     self.low.contains(&d.id)
                 };
                 Row {
+                    runtime: if p.style == 1 && example == 0 {
+                        hud_runtime::cached(self, &d, at)
+                    } else {
+                        None
+                    },
                     mic_highlight: example == 0 && self.mic_until.contains_key(&d.id),
                     mic_muted: if example == 0 {
                         self.mics.get(&d.id).copied()
@@ -778,6 +787,7 @@ fn changed(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         update_brand(&handle);
         draw(&handle);
+        hud_runtime::request(&handle, false);
         let _ = handle.emit_to("main", "volt-change", ());
     });
 }
@@ -1309,6 +1319,7 @@ fn action(
             state.scan.store(true, Ordering::Relaxed);
             state.refresh.store(true, Ordering::Relaxed);
         }
+        "hud_preview" => hud_runtime::request(app, true),
         "edit" => edit(app),
         "stop_edit" => stop_edit(app),
         "toggle" => toggle(app),
@@ -2320,6 +2331,7 @@ fn main() {
                 hud_capabilities: hud_capabilities(),
                 reduce_transparency: native::reduces_transparency(),
                 native_brand,
+                hud_runtime: BTreeMap::new(),
                 compact_open: app_review && std::env::args().any(|arg| arg == "--review-compact"),
                 pads: Vec::new(),
                 other: Vec::new(),
@@ -2362,6 +2374,7 @@ fn main() {
             app.manage(Shared {
                 model: Mutex::new(model),
                 health_cache: Mutex::new(None),
+                hud_runtime_busy: AtomicBool::new(false),
                 refresh: AtomicBool::new(true),
                 other_updated: AtomicBool::new(false),
                 #[cfg(windows)]

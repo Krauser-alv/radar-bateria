@@ -785,3 +785,45 @@ mod tests {
         assert!(s.validate().is_err());
     }
 }
+
+#[cfg(test)]
+mod redesign_appearance_matrix {
+    use super::*;
+
+    #[test]
+    fn appearance_round_trips_without_changing_existing_preferences() {
+        let mut original = Settings::default();
+        original.check_updates = false;
+        assert_eq!(original.appearance.palette, Palette::Emerald);
+        let mut old = serde_json::to_value(&original).unwrap();
+        old.as_object_mut().unwrap().remove("appearance");
+        let migrated: Settings = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(migrated.appearance.palette, Palette::Violet);
+        let mut restored = serde_json::to_value(migrated).unwrap();
+        restored.as_object_mut().unwrap().remove("appearance");
+        assert_eq!(restored, old);
+        for palette in [Palette::Emerald, Palette::Blue, Palette::Violet] {
+            for icon in [AppIcon::Bolt, AppIcon::Rings, AppIcon::Sweep, AppIcon::Hex] {
+                for surface in [Surface::Solid, Surface::Glass] {
+                    for hud_glass in [true, false] {
+                        for glass_intensity in [0, 1, 50, 99, 100, 101, 255] {
+                            original.appearance = Appearance {
+                                palette,
+                                icon,
+                                surface,
+                                hud_glass,
+                                glass_intensity,
+                            };
+                            let encoded = serde_json::to_value(&original).unwrap();
+                            let decoded: Settings =
+                                serde_json::from_value(encoded.clone()).unwrap();
+                            assert_eq!(decoded.validate().is_ok(), glass_intensity <= 100);
+                            assert_eq!(decoded.appearance, original.appearance);
+                            assert_eq!(serde_json::to_value(decoded).unwrap(), encoded);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

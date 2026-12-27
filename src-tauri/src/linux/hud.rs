@@ -412,10 +412,7 @@ fn icon(context: &cairo::Context, kind: &str, color: u32, x: f64, y: f64, size: 
     });
 }
 
-fn label(row: &Row, style: u8) -> String {
-    if style == 2 {
-        return if row.charging { "⚡" } else { "●" }.into();
-    }
+fn label(row: &Row) -> String {
     let prefix = if row.charging {
         "⚡"
     } else if row.low {
@@ -499,7 +496,13 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
         }
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         context.set_font_size((16.0 * zoom).min(h * 0.56));
-        let baseline = y + h * 0.5 + 5.0 * zoom;
+        let detailed = paint.style == 1 && h >= 48.0 * zoom;
+        let center = if detailed {
+            y + 20.0 * zoom
+        } else {
+            y + h * 0.5
+        };
+        let baseline = center + 5.0 * zoom;
         let inset = 10.0 * zoom;
         let Some(row) = paint.rows.get(index) else {
             let content = if paint.extra > 0 {
@@ -517,9 +520,9 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             );
             continue;
         };
-        let value = label(row, paint.style);
+        let value = label(row);
         let status = width(context, &value);
-        let icon_size = (21.0 * zoom).min(h - 4.0);
+        let icon_size = (25.0 * zoom).min(h - 4.0);
         let gap = 7.0 * zoom;
         let mic_size = 18.0 * zoom;
         let mic_space = if row.mic_muted.is_some() {
@@ -527,36 +530,16 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
         } else {
             0.0
         };
-        let left = if paint.style == 1 {
+        let left = if paint.style != 2 {
             x + inset
         } else {
             x + ((w - icon_size - gap - status - mic_space) / 2.0).max(inset)
         };
-        let right = if paint.style == 1 {
+        let right = if paint.style != 2 {
             x + w - inset
         } else {
             (left + icon_size + gap + status + mic_space).min(x + w - inset)
         };
-        icon(
-            context,
-            &row.icon,
-            TEXT,
-            left,
-            y + (h - icon_size) / 2.0,
-            icon_size,
-        );
-        if let Some(muted) = row.mic_muted {
-            let kind = if muted { "micOff" } else { "mic" };
-            let color = if muted { CRITICAL } else { TEXT };
-            let x = right - mic_size;
-            let y = y + (h - mic_size) / 2.0;
-            if row.mic_highlight && alpha < 1.0 {
-                highlights.push((kind, color, x, y, mic_size));
-            } else {
-                icon(context, kind, color, x, y, mic_size);
-            }
-        }
-        let right = right - mic_space;
         let color = if row.level.score() <= 20 {
             CRITICAL
         } else if row.level.score() <= 40 {
@@ -564,9 +547,53 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
         } else {
             GOOD
         };
+        let radius = (icon_size / 2.0 - zoom).max(0.0);
+        let start = -std::f64::consts::FRAC_PI_2;
+        context.set_line_width((2.0 * zoom).max(1.0));
+        rgba(context, 0x303b49, 1.0);
+        context.arc(
+            left + icon_size / 2.0,
+            center,
+            radius,
+            start,
+            start + std::f64::consts::TAU,
+        );
+        let _ = context.stroke();
+        if row.level.score() > 0 {
+            rgba(context, color, 1.0);
+            context.arc(
+                left + icon_size / 2.0,
+                center,
+                radius,
+                start,
+                start + std::f64::consts::TAU * f64::from(row.level.score().min(100)) / 100.0,
+            );
+            let _ = context.stroke();
+        }
+        let inset_icon = (5.0 * zoom).min(icon_size / 4.0);
+        icon(
+            context,
+            &row.icon,
+            TEXT,
+            left + inset_icon,
+            center - icon_size / 2.0 + inset_icon,
+            icon_size - 2.0 * inset_icon,
+        );
+        if let Some(muted) = row.mic_muted {
+            let kind = if muted { "micOff" } else { "mic" };
+            let color = if muted { CRITICAL } else { TEXT };
+            let x = right - mic_size;
+            let y = center - mic_size / 2.0;
+            if row.mic_highlight && alpha < 1.0 {
+                highlights.push((kind, color, x, y, mic_size));
+            } else {
+                icon(context, kind, color, x, y, mic_size);
+            }
+        }
+        let right = right - mic_space;
         rgba(context, color, 1.0);
         text(context, &value, right - status, baseline, status + 1.0);
-        if paint.style == 1 {
+        if paint.style != 2 {
             rgba(context, TEXT, 1.0);
             text(
                 context,
@@ -574,6 +601,32 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
                 left + icon_size + gap,
                 baseline,
                 right - status - left - icon_size - 2.0 * gap,
+            );
+        }
+        if detailed {
+            let runtime = crate::hud_runtime::label(row.runtime.as_ref(), row.charging);
+            context.set_font_size(11.0 * zoom);
+            let runtime_width = width(context, &runtime).min((w - 2.0 * inset) / 2.0);
+            let bar_left = left + icon_size + gap;
+            let bar_width = (x + w - inset - runtime_width - gap - bar_left).max(0.0);
+            rgba(context, 0x303b49, 1.0);
+            context.rectangle(bar_left, y + 42.0 * zoom, bar_width, 3.0 * zoom);
+            let _ = context.fill();
+            rgba(context, color, 1.0);
+            context.rectangle(
+                bar_left,
+                y + 42.0 * zoom,
+                bar_width * f64::from(row.level.score().min(100)) / 100.0,
+                3.0 * zoom,
+            );
+            let _ = context.fill();
+            rgba(context, TEXT, 1.0);
+            text(
+                context,
+                &runtime,
+                x + w - inset - runtime_width,
+                y + 47.0 * zoom,
+                runtime_width,
             );
         }
     }

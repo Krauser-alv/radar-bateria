@@ -125,7 +125,7 @@ pub struct HistoryView {
     pub total_points: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BatteryTime {
     pub low_minutes: u64,
     pub high_minutes: u64,

@@ -175,8 +175,24 @@
 
 .hud-preview { padding: 15px; background: linear-gradient(155deg,var(--surface),var(--panel) 72%); }
 .hud-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hud-preview-heading h3 { margin: 0; font-size: 13px; }
+.hud-preview-heading h3 { margin: 0 auto 0 0; font-size: 13px; }
+.hud-active-status { font-size: 11px; border-radius: 5px; background: var(--tint); color: var(--accent); padding: 4px 8px; }
+.hud-preview-heading { flex-wrap: wrap; }
 .hud-preview-stage { display: grid; min-height: 126px; place-items: center; overflow: auto; padding: 10px 0; }
 .hud-preview > p { font-size: 11px; }
 .hud-preview-glass .reading { background: color-mix(in srgb,var(--panel) 84%,transparent); border-color: var(--accent); }
+.readings.style-1 { grid-auto-rows: calc(56px * var(--widget-zoom,1)); }
+.readings.style-1 .reading { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; grid-template-rows: minmax(0,1fr) auto; row-gap: 2px; padding-block: 3px 5px; }
+.reading-ring { position: relative; display: grid; place-items: center; width: calc(25px * var(--widget-zoom,1)); height: calc(25px * var(--widget-zoom,1)); flex: none; }
+.reading-ring > .charge-gauge { position: absolute; width: 100%; height: 100%; fill: none; stroke: #303b49; stroke-width: 2; transform: rotate(-90deg); }
+.reading-ring > .charge-gauge .ring-charge { stroke: var(--pill-state,#89efcc); }
+.reading-ring .reading-icon { width: 60%; height: 60%; }
+.reading-detail { grid-column: 2/-1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.reading-detail small { color: #b4c0cc; font-size: calc(11px * var(--widget-zoom,1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.reading-meter { flex: 1; height: 3px; border-radius: 2px; background: #303b49; }
+.reading-meter i { display: block; height: 100%; background: var(--pill-state,#89efcc); border-radius: inherit; }
+.style-0 .reading { width: min(100%,calc(238px * var(--widget-zoom,1))); justify-content: initial; }
+.style-0 .reading.with-mic { width: min(100%,calc(264px * var(--widget-zoom,1))); }
+.style-2 .reading { width: calc(110px * var(--widget-zoom,1)); }
+.style-2 .reading.with-mic { width: calc(136px * var(--widget-zoom,1)); }
 .watch-interval { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 7px; }

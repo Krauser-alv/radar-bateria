@@ -26,7 +26,7 @@ const rawGroups=computed(()=>{
   return [
     ['compatible',compatible.filter(d=>!d.hidden)],
     ['configuration',other.filter(d=>d.calibration && !d.hidden && d.level!=='wired')],
-    ['other',other.filter(d=>!d.calibration && !d.hidden)],
+    ['other',other.filter(d=>(!d.calibration || d.level==='wired') && !d.hidden)],
     ['hidden',[...compatible,...other,...registered].filter(d=>d.hidden)],
     ['registered',registered.filter(d=>!d.hidden)],
   ]

@@ -4,8 +4,10 @@ pub fn reduces_transparency() -> bool {
         Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
         WindowsAndMessaging::{SystemParametersInfoW, SPI_GETHIGHCONTRAST},
     };
-    let mut contrast = HIGHCONTRASTW::default();
-    contrast.cbSize = std::mem::size_of::<HIGHCONTRASTW>() as u32;
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
     let high_contrast = unsafe {
         SystemParametersInfoW(
             SPI_GETHIGHCONTRAST,

@@ -6,7 +6,7 @@ const START: u64 = 10_000;
 const HEADSET: &str = "test:headset";
 const MOUSE: &str = "test:mouse";
 
-fn model() -> Model {
+pub(super) fn model() -> Model {
     let bounds = Rect {
         x: 0,
         y: 0,
@@ -41,6 +41,7 @@ fn model() -> Model {
         },
         reduce_transparency: false,
         native_brand: (domain::Palette::Emerald, domain::AppIcon::Bolt),
+        hud_runtime: BTreeMap::new(),
         compact_open: false,
         pads: Vec::new(),
         other: Vec::new(),
@@ -82,7 +83,7 @@ fn model() -> Model {
     }
 }
 
-fn reading(id: &str, level: Level, at: u64) -> Device {
+pub(super) fn reading(id: &str, level: Level, at: u64) -> Device {
     Device {
         id: id.into(),
         name: id.into(),

@@ -1,6 +1,6 @@
 <script setup>
 import {t,language,systemLanguage} from './i18n.js'
-import {computed,nextTick,ref} from 'vue'
+import {computed,nextTick,ref,watch} from 'vue'
 import AppearanceChoices from './AppearanceChoices.vue'
 import UpdateSettings from './UpdateSettings.vue'
 import DataSettings from './DataSettings.vue'
@@ -62,6 +62,10 @@ const micControl=computed(()=>import.meta.env.DEV && props.snapshot.app_review &
   ? {label:t('redesign.review_mic'),toggle:()=>props.action('review_mic')}:null)
 const previewRows=computed(()=>(import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows).slice(0,4))
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
+const previewEvidence=computed(()=>JSON.stringify(props.snapshot.rows.map(row=>[row.id,row.level,row.charging])))
+watch([category,()=>props.profile.style,()=>props.ready,previewEvidence],([section,style,ready])=>{
+  if(section==='indicator' && style===1 && ready && props.native)void props.action('hud_preview')
+},{immediate:true})
 
 const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
 const position=computed(()=>props.profile.positions[placementKey.value] ?? props.profile.positions.group ?? defaultPlace)
@@ -131,6 +135,7 @@ function setNumber(object,key,event,min,max){
       <template v-if="caps.floating">
       <section class="card hud-preview" :class="{'hud-preview-glass':settings.appearance.hud_glass && caps.transparency && !snapshot.reduce_transparency}">
         <div class="hud-preview-heading"><h3>{{t('redesign.hud_preview')}}</h3>
+          <span v-if="snapshot.diagnostic?.overlay_windows" class="hud-active-status" role="status">{{t('redesign.hud_active')}}</span>
           <button v-if="demoControl" type="button" @click="demoControl.toggle">{{demoControl.label}}</button>
         </div>
         <div class="hud-preview-stage">

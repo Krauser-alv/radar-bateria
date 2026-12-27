@@ -632,5 +632,7 @@
   "redesign.hud_preview": "Vista previa del indicador",
   "redesign.hud_visibility_hint": "Mantiene el indicador flotante visible sobre la pantalla.",
   "redesign.hud_opacity_hint": "Controla la transparencia del indicador mientras está en reposo.",
-  "redesign.interval_presets": "Intervalos frecuentes de lectura"
+  "redesign.interval_presets": "Intervalos frecuentes de lectura",
+  "redesign.hud_calculating": "Calculando",
+  "redesign.hud_active": "Flotante activo en pantalla"
 }

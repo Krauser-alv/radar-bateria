@@ -632,5 +632,7 @@
   "redesign.hud_preview": "Indicator preview",
   "redesign.hud_visibility_hint": "Keeps the floating indicator visible on screen.",
   "redesign.hud_opacity_hint": "Controls indicator transparency while idle.",
-  "redesign.interval_presets": "Common reading intervals"
+  "redesign.interval_presets": "Common reading intervals",
+  "redesign.hud_calculating": "Calculating",
+  "redesign.hud_active": "Floating indicator active on screen"
 }
