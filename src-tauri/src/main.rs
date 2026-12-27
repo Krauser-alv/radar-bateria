@@ -64,6 +64,8 @@ struct Row {
     charging: bool,
     low: bool,
     mic_muted: Option<bool>,
+    #[serde(skip)]
+    mic_highlight: bool,
     demo: bool,
 }
 const MASKS: &[u8; 7 * 64 * 64] = include_bytes!("hud-icons.alpha");
@@ -185,6 +187,7 @@ struct Model {
     discovery_scene: review::DiscoveryScene,
     inventory: Vec<headsets::DiscoveredHid>,
     mics: microphone::States,
+    mic_until: BTreeMap<String, Instant>,
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
     db_preferences: bool,
@@ -212,6 +215,26 @@ struct Shared {
 }
 
 impl Model {
+    fn update_mics(&mut self, next: microphone::States, now: Instant) -> bool {
+        if self.mics == next {
+            return false;
+        }
+        self.mic_until.retain(|id, _| next.contains_key(id));
+        for (id, muted) in &next {
+            if self.mics.get(id).is_some_and(|old| old != muted) {
+                self.mic_until
+                    .insert(id.clone(), now + Duration::from_secs(2));
+            }
+        }
+        self.mics = next;
+        true
+    }
+    fn expire_mics(&mut self, now: Instant) -> bool {
+        let before = self.mic_until.len();
+        self.mic_until.retain(|_, until| *until > now);
+        before != self.mic_until.len()
+    }
+
     fn profile(&self) -> &Profile {
         self.settings.profile(&self.settings.active)
     }
@@ -492,6 +515,7 @@ impl Model {
                     self.low.contains(&d.id)
                 };
                 Row {
+                    mic_highlight: example == 0 && self.mic_until.contains_key(&d.id),
                     mic_muted: if example == 0 {
                         self.mics.get(&d.id).copied()
                     } else {
@@ -1846,8 +1870,7 @@ fn workers(app: &AppHandle) {
                             .any(|row| !row.demo && links.contains_key(&row.id))
                 });
                 let mut model = state.model.lock().unwrap();
-                if model.mics != mics {
-                    model.mics = mics;
+                if model.update_mics(mics, Instant::now()) {
                     drop(model);
                     changed(&handle);
                 }
@@ -2014,6 +2037,7 @@ fn workers(app: &AppHandle) {
             let dragging = false;
             let editing = m.edit.is_some();
             let tick_due = instant >= next_tick && editing;
+            let mic_expired = m.expire_mics(instant);
             let interval = if dragging {
                 45
             } else if editing {
@@ -2025,7 +2049,7 @@ fn workers(app: &AppHandle) {
             if publish {
                 updates::maybe_check(&handle);
             }
-            if publish || tick_due {
+            if publish || tick_due || mic_expired {
                 let app = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
                     if tick_due {
@@ -2033,6 +2057,8 @@ fn workers(app: &AppHandle) {
                     }
                     if publish {
                         changed(&app);
+                    } else if mic_expired {
+                        draw(&app);
                     }
                 });
                 next_tick = instant + Duration::from_millis(interval);
@@ -2261,6 +2287,7 @@ fn main() {
                 automatic_seen_pending,
                 inventory: Vec::new(),
                 mics: Default::default(),
+                mic_until: Default::default(),
                 layers: BTreeMap::new(),
                 history,
                 db_preferences,

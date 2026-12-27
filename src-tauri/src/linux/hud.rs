@@ -474,6 +474,7 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
     // Draw one opaque group and apply opacity once, so text and icon contrast
     // match the native Windows version.
     context.push_group();
+    let mut highlights = Vec::new();
     for index in 0..cells {
         let x = (index % paint.cols.max(1)) as f64 * w;
         let y = (index / paint.cols.max(1)) as f64 * h;
@@ -536,14 +537,15 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             icon_size,
         );
         if let Some(muted) = row.mic_muted {
-            icon(
-                context,
-                if muted { "micOff" } else { "mic" },
-                if muted { CRITICAL } else { TEXT },
-                right - mic_size,
-                y + (h - mic_size) / 2.0,
-                mic_size,
-            );
+            let kind = if muted { "micOff" } else { "mic" };
+            let color = if muted { CRITICAL } else { TEXT };
+            let x = right - mic_size;
+            let y = y + (h - mic_size) / 2.0;
+            if row.mic_highlight && alpha < 1.0 {
+                highlights.push((kind, color, x, y, mic_size));
+            } else {
+                icon(context, kind, color, x, y, mic_size);
+            }
         }
         let right = right - mic_space;
         let color = if row.level.score() <= 20 {
@@ -568,5 +570,8 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
     }
     if context.pop_group_to_source().is_ok() {
         let _ = context.paint_with_alpha(alpha);
+        for (kind, color, x, y, size) in highlights {
+            icon(context, kind, color, x, y, size);
+        }
     }
 }

@@ -66,6 +66,7 @@ fn model() -> Model {
         automatic_seen_pending: false,
         inventory: Vec::new(),
         mics: Default::default(),
+        mic_until: Default::default(),
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
         db_preferences: false,
@@ -166,6 +167,27 @@ fn upower_suspend_disconnect_and_reconnect_keep_the_measurement_time() {
         [(START, 82), (wake + 2, 79)]
     );
     assert!(m.notices.is_empty());
+}
+
+#[test]
+fn only_mic_transitions_highlight_and_repeated_changes_restart_the_timer() {
+    let mut m = model();
+    let start = Instant::now();
+    let states = |muted| BTreeMap::from([(HEADSET.to_owned(), muted), ("other".to_owned(), false)]);
+    m.update_mics(states(false), start);
+    assert!(m.mic_until.is_empty());
+    m.update_mics(states(true), start);
+    assert_eq!(m.mic_until.len(), 1);
+    assert!(m.mic_until.contains_key(HEADSET));
+    assert!(!m.expire_mics(start + Duration::from_millis(1999)));
+    m.update_mics(states(false), start + Duration::from_secs(2));
+    assert!(!m.expire_mics(start + Duration::from_secs(3)));
+    assert!(!m.update_mics(states(false), start + Duration::from_secs(3)));
+    assert!(m.expire_mics(start + Duration::from_secs(4)));
+    assert!(m.mic_until.is_empty());
+    m.update_mics(states(true), start + Duration::from_secs(5));
+    m.update_mics(Default::default(), start + Duration::from_secs(6));
+    assert!(m.mic_until.is_empty());
 }
 
 #[test]

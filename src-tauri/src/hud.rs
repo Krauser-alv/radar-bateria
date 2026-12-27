@@ -592,6 +592,7 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
     let mut shapes = Vec::new();
     let cells = paint.rows.len() + usize::from(paint.extra > 0);
     let line_count = cells.max(1).div_ceil(paint.cols) as i32;
+    let mut highlights = Vec::new();
     for index in 0..cells {
         let col = (index % paint.cols) as i32;
         let line = (index / paint.cols) as i32;
@@ -684,14 +685,15 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             icon_size,
         );
         if let Some(muted) = row.mic_muted {
-            icon(
-                canvas,
-                if muted { "micOff" } else { "mic" },
-                if muted { colors.critical } else { colors.text },
-                right - mic_size,
-                (b.top + b.bottom - mic_size) / 2,
-                mic_size,
-            );
+            let kind = if muted { "micOff" } else { "mic" };
+            let color = if muted { colors.critical } else { colors.text };
+            let x = right - mic_size;
+            let y = (b.top + b.bottom - mic_size) / 2;
+            if row.mic_highlight && paint.opacity < 100 {
+                highlights.push((kind, color, x, y, mic_size));
+            } else {
+                icon(canvas, kind, color, x, y, mic_size);
+            }
         }
         let right = right - mic_space;
         canvas.text(
@@ -720,6 +722,10 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
         }
     }
     canvas.finish(&shapes, (u32::from(paint.opacity) * 255 + 50) / 100);
+    for (kind, color, x, y, size) in highlights {
+        // The canvas is now premultiplied BGRA. Composite just the glyph over it.
+        icon(canvas, kind, color | 0xff000000, x, y, size);
+    }
     Ok(())
 }
 
@@ -773,7 +779,13 @@ fn icon(canvas: &mut Canvas, kind: &str, color: u32, x: i32, y: i32, size: i32) 
         for i in 0..size {
             let mask = index * 4096 + (j * 64 / size * 64 + i * 64 / size) as usize;
             let dst = &mut pixels[(y + j) as usize * stride + (x + i) as usize];
-            *dst = mix(*dst, color, u32::from(MASKS[mask]));
+            let coverage = u32::from(MASKS[mask]);
+            let alpha = if color >> 24 == 255 {
+                coverage + ((255 - coverage) * (*dst >> 24) + 127) / 255
+            } else {
+                0
+            };
+            *dst = (alpha << 24) | mix(*dst, color, coverage);
         }
     }
 }
@@ -831,6 +843,7 @@ mod tests {
                 charging: false,
                 low: false,
                 mic_muted: None,
+                mic_highlight: false,
                 demo: false,
             }],
             extra: 0,
@@ -852,6 +865,27 @@ mod tests {
             assert_ne!(frames[0], frames[1]);
             assert_ne!(frames[0], frames[2]);
             assert_ne!(frames[1], frames[2]);
+            paint.opacity = 40;
+            for muted in [true, false] {
+                paint.rows[0].mic_muted = Some(muted);
+                let [normal, highlighted, restored] = [false, true, false].map(|active| {
+                    paint.rows[0].mic_highlight = active;
+                    let mut canvas = Canvas::new(width, 40).unwrap();
+                    render(&mut canvas, &paint).unwrap();
+                    canvas.pixels().to_vec()
+                });
+                assert_eq!(normal, restored);
+                assert!(normal.iter().all(|p| p >> 24 <= 102));
+                assert!(highlighted.iter().any(|p| p >> 24 == 255));
+                for (i, (a, b)) in normal.iter().zip(&highlighted).enumerate() {
+                    if a != b {
+                        let x = i % width as usize;
+                        assert!(x >= width as usize / 2);
+                        assert!((10..30).contains(&(i / width as usize)));
+                    }
+                }
+            }
+            paint.opacity = 100;
         }
     }
 
@@ -869,6 +903,7 @@ mod tests {
                         charging: false,
                         low: true,
                         mic_muted: None,
+                        mic_highlight: false,
                         demo: true,
                     },
                     Row {
@@ -879,6 +914,7 @@ mod tests {
                         charging: true,
                         low: false,
                         mic_muted: Some(true),
+                        mic_highlight: false,
                         demo: true,
                     },
                 ],
