@@ -7,29 +7,26 @@ pub fn replace(links: Links) {
     *LINKS.lock().unwrap() = links;
 }
 
-#[tauri::command]
-pub async fn muted_headsets() -> Vec<String> {
+pub type States = BTreeMap<String, bool>;
+
+// Only the hardware worker reads the OS. Missing entries mean "unknown".
+pub fn sample(needed: impl FnOnce(&Links) -> bool) -> States {
     let links = LINKS.lock().unwrap().clone();
-    if links.is_empty() {
-        return vec![];
+    if links.is_empty() || !needed(&links) {
+        return States::new();
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let inputs = platform::inputs().unwrap_or_default();
-        muted(&links, &inputs)
-    })
-    .await
-    .unwrap_or_default()
+    matched(&links, &platform::inputs().unwrap_or_default())
 }
-fn muted(links: &Links, inputs: &[(String, bool)]) -> Vec<String> {
+
+fn matched(links: &Links, inputs: &[(String, bool)]) -> States {
     links
         .iter()
-        .filter(|(_, key)| {
-            let mut matching = inputs.iter().filter(|(k, _)| k == *key);
-            matching.next().is_some_and(|(_, mute)| *mute)
-                && matching.next().is_none()
-                && links.values().filter(|k| k == key).count() == 1
+        .filter_map(|(id, key)| {
+            let mut matching = inputs.iter().filter(|(k, _)| k == key);
+            let (_, muted) = matching.next()?;
+            (matching.next().is_none() && links.values().filter(|k| *k == key).count() == 1)
+                .then(|| (id.clone(), *muted))
         })
-        .map(|(id, _)| id.clone())
         .collect()
 }
 
@@ -89,11 +86,12 @@ mod platform {
                 else {
                     continue;
                 };
-                let muted = device
+                if let Ok(muted) = device
                     .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
                     .and_then(|v| v.GetMute())
-                    .is_ok_and(|m| m.as_bool());
-                found.push((key, muted));
+                {
+                    found.push((key, muted.as_bool()));
+                }
             }
             Some(found)
         }
@@ -184,15 +182,21 @@ pub mod platform {
 }
 
 #[test]
-fn requires_one_exact_muted_input() {
+fn requires_one_exact_input_for_both_states() {
     let links = Links::from([("h".into(), "usb".into())]);
-    assert_eq!(muted(&links, &[("usb".into(), true)]), ["h"]);
+    for state in [false, true] {
+        assert_eq!(
+            matched(&links, &[("usb".into(), state)]).get("h"),
+            Some(&state)
+        );
+    }
+    let duplicate = Links::from([("a".into(), "usb".into()), ("b".into(), "usb".into())]);
+    assert!(matched(&duplicate, &[("usb".into(), true)]).is_empty());
     for cases in [
         vec![],
-        vec![("usb".into(), false)],
         vec![("other".into(), true)],
         vec![("usb".into(), true), ("usb".into(), false)],
     ] {
-        assert!(muted(&links, &cases).is_empty());
+        assert!(matched(&links, &cases).is_empty());
     }
 }

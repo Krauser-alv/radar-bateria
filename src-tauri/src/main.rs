@@ -63,7 +63,20 @@ struct Row {
     level: domain::Level,
     charging: bool,
     low: bool,
+    mic_muted: Option<bool>,
     demo: bool,
+}
+const MASKS: &[u8; 7 * 64 * 64] = include_bytes!("hud-icons.alpha");
+fn icon_index(kind: &str) -> usize {
+    match kind {
+        "controller" => 0,
+        "headset" => 1,
+        "mouse" => 2,
+        "keyboard" => 3,
+        "mic" => 5,
+        "micOff" => 6,
+        _ => 4,
+    }
 }
 #[derive(Clone, Debug)]
 struct Widget {
@@ -171,6 +184,7 @@ struct Model {
     #[cfg(not(feature = "custom-protocol"))]
     discovery_scene: review::DiscoveryScene,
     inventory: Vec<headsets::DiscoveredHid>,
+    mics: microphone::States,
     layers: BTreeMap<String, Layer>,
     history: Option<History>,
     db_preferences: bool,
@@ -478,6 +492,11 @@ impl Model {
                     self.low.contains(&d.id)
                 };
                 Row {
+                    mic_muted: if example == 0 {
+                        self.mics.get(&d.id).copied()
+                    } else {
+                        None
+                    },
                     id: d.id,
                     name: opts
                         .filter(|v| !v.alias.is_empty())
@@ -641,7 +660,12 @@ fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
         let Some(screen) = geometry::screen_for(&m.screens, &place.monitor) else {
             continue;
         };
-        let layout = geometry::layout(screen, p, rows.len());
+        let layout = geometry::layout(
+            screen,
+            p,
+            rows.len(),
+            rows.iter().any(|r| r.mic_muted.is_some()),
+        );
         let bounds = geometry::positioned(screen, &place, layout);
         let opacity = if editing || (p.smart && rows.iter().any(|r| r.low)) {
             100
@@ -881,6 +905,7 @@ struct Snapshot {
     settings: Settings,
     system_language: &'static str,
     updates: updates::View,
+    mics: microphone::States,
     revision: u64,
     devices: Vec<Device>,
     internal_devices: Vec<Device>,
@@ -939,6 +964,7 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
         settings: m.settings.clone(),
         system_language: i18n::system_language(),
         updates: updates.view(),
+        mics: m.mics.clone(),
         revision: m.revision,
         devices,
         internal_devices: m
@@ -1665,18 +1691,20 @@ fn tick(app: &AppHandle) {
     if let Some(mut drag) = m.drag.clone() {
         if let Ok(pos) = app.cursor_position() {
             let p = m.profile();
-            let count = if drag.key == "group" {
-                m.rows(m.demo)
-                    .into_iter()
-                    .filter(|r| !p.detached.contains(&r.id))
-                    .count()
-            } else {
-                1
-            };
+            let rows = m.rows(m.demo);
+            let mut group = rows.iter().filter(|r| {
+                if drag.key == "group" {
+                    !p.detached.contains(&r.id)
+                } else {
+                    r.id == drag.key
+                }
+            });
+            let count = group.clone().count();
+            let has_mic = group.any(|r| r.mic_muted.is_some());
             if let Some(screen) =
                 geometry::screen_at(&m.screens, pos.x.round() as i32, pos.y.round() as i32)
             {
-                let l = geometry::layout(screen, p, count);
+                let l = geometry::layout(screen, p, count, has_mic);
                 drag.pending = Some(geometry::dragged(
                     screen,
                     l,
@@ -1726,6 +1754,7 @@ fn workers(app: &AppHandle) {
         let mut due = Instant::now();
         #[cfg(windows)]
         let mut power_due = due;
+        let mut mic_due = due;
         #[cfg(target_os = "linux")]
         let mut power_watch = devices::PowerWatch::connect();
         #[cfg(target_os = "linux")]
@@ -1797,6 +1826,32 @@ fn workers(app: &AppHandle) {
                     std::thread::sleep(Duration::from_millis(500));
                     continue;
                 }
+            }
+            if Instant::now() >= mic_due {
+                let mics = microphone::sample(|links| {
+                    let panel = handle.get_webview_window("main").is_some_and(|w| {
+                        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true)
+                    });
+                    let model = state.model.lock().unwrap();
+                    (panel
+                        && links.keys().any(|id| {
+                            model.settings.tracks(id)
+                                && !model.settings.devices.get(id).is_some_and(|d| d.hidden)
+                        }))
+                        || model
+                            .layers
+                            .values()
+                            .flat_map(|l| &l.widgets)
+                            .flat_map(|w| &w.rows)
+                            .any(|row| !row.demo && links.contains_key(&row.id))
+                });
+                let mut model = state.model.lock().unwrap();
+                if model.mics != mics {
+                    model.mics = mics;
+                    drop(model);
+                    changed(&handle);
+                }
+                mic_due = Instant::now() + Duration::from_secs(if cfg!(windows) { 2 } else { 4 });
             }
             let requested = state.scan.swap(false, Ordering::Relaxed);
             if requested || due <= Instant::now() {
@@ -2030,7 +2085,6 @@ fn main() {
         .manage(updates::Updates::default())
         .manage(data::Actions::default())
         .invoke_handler(tauri::generate_handler![
-            microphone::muted_headsets,
             snapshot,
             card_history,
             panel::panel_lifecycle,
@@ -2206,6 +2260,7 @@ fn main() {
                 discovery_scene: review::DiscoveryScene::Mixed,
                 automatic_seen_pending,
                 inventory: Vec::new(),
+                mics: Default::default(),
                 layers: BTreeMap::new(),
                 history,
                 db_preferences,

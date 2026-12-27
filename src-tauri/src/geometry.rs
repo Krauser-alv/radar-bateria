@@ -66,13 +66,14 @@ pub struct Layout {
     pub height: u32,
 }
 
-pub fn layout(s: &Screen, p: &Profile, count: usize) -> Layout {
+pub fn layout(s: &Screen, p: &Profile, count: usize, has_mic: bool) -> Layout {
     let zoom = f64::from(p.size) / 100.0;
     let width = match p.style {
         0 => 134.0,
         2 => 70.0,
         _ => 282.0,
     };
+    let width = if has_mic { width + 26.0 } else { width };
     let cell = s.px(width * zoom).min(s.work.w);
     let line = s.px(40.0 * zoom).min(s.work.h);
     let max_cols = (s.work.w / cell).max(1) as usize;
@@ -161,7 +162,7 @@ mod tests {
     #[test]
     fn eight_snaps_nine_does_not() {
         let s = screen(1.0);
-        let l = layout(&s, &Profile::default(), 1);
+        let l = layout(&s, &Profile::default(), 1, false);
         for (x, snapped) in [
             (-1592, true),
             (-1591, false),
@@ -202,7 +203,7 @@ mod tests {
                                     x: x.clone(),
                                     y: y.clone(),
                                 },
-                                layout(&s, &p, n),
+                                layout(&s, &p, n, true),
                             );
                             assert_eq!(
                                 if matches!(x, Axis::Near(_)) {

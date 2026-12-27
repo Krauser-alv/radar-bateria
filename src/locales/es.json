@@ -1,4 +1,5 @@
 {
+  "mic.unmuted": "Micrófono sin silenciar en el sistema",
   "mic.muted": "Micrófono silenciado en el sistema",
   "data.chart_recent": "La gráfica muestra las {count} lecturas más recientes del período seleccionado.",
   "ui.secciones": "Secciones",

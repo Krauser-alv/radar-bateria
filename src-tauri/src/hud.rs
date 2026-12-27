@@ -232,10 +232,21 @@ impl Surface {
                         .iter()
                         .map(|row| {
                             format!(
-                                "{}: {}{}",
+                                "{}: {}{}{}",
                                 row.name,
                                 level_text(&row.level),
-                                if row.charging { " (cargando)" } else { "" }
+                                if row.charging { " (cargando)" } else { "" },
+                                match row.mic_muted {
+                                    Some(true) => crate::i18n::text(
+                                        " · Micrófono silenciado",
+                                        " · Microphone muted"
+                                    ),
+                                    Some(false) => crate::i18n::text(
+                                        " · Micrófono sin silenciar",
+                                        " · Microphone unmuted"
+                                    ),
+                                    None => "",
+                                }
                             )
                         })
                         .collect::<Vec<_>>()
@@ -647,7 +658,13 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
         };
         let gap = paint.px(7.0);
         let status = canvas.text_width(&strong, &label);
-        let content = icon_size + gap + status;
+        let mic_size = paint.px(18.0);
+        let mic_space = if row.mic_muted.is_some() {
+            mic_size + gap
+        } else {
+            0
+        };
+        let content = icon_size + gap + status + mic_space;
         let left = if paint.style == 1 {
             text.left
         } else {
@@ -666,6 +683,17 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             (b.top + b.bottom - icon_size) / 2,
             icon_size,
         );
+        if let Some(muted) = row.mic_muted {
+            icon(
+                canvas,
+                if muted { "micOff" } else { "mic" },
+                if muted { colors.critical } else { colors.text },
+                right - mic_size,
+                (b.top + b.bottom - mic_size) / 2,
+                mic_size,
+            );
+        }
+        let right = right - mic_space;
         canvas.text(
             &strong,
             &label,
@@ -732,16 +760,10 @@ fn paint_surface(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
 }
 
 // Fluent UI System Icons (MIT, Microsoft). Alpha masks use the same paths as the Vue preview.
-const MASKS: &[u8; 5 * 64 * 64] = include_bytes!("hud-icons.alpha");
+use crate::{icon_index, MASKS};
 
 fn icon(canvas: &mut Canvas, kind: &str, color: u32, x: i32, y: i32, size: i32) {
-    let index = match kind {
-        "controller" => 0,
-        "headset" => 1,
-        "mouse" => 2,
-        "keyboard" => 3,
-        _ => 4,
-    };
+    let index = icon_index(kind);
     if size <= 0 || x < 0 || y < 0 || x + size > canvas.width || y + size > canvas.height {
         return;
     }
@@ -799,6 +821,41 @@ mod tests {
     }
 
     #[test]
+    fn headset_microphone_is_distinct_in_every_style() {
+        let mut paint = Paint {
+            rows: vec![Row {
+                id: "headset".into(),
+                name: "G733 Gaming Headset".into(),
+                icon: "headset".into(),
+                level: Level::Percent(78),
+                charging: false,
+                low: false,
+                mic_muted: None,
+                demo: false,
+            }],
+            extra: 0,
+            cols: 1,
+            opacity: 100,
+            palette: palette(),
+            zoom: 1.0,
+            editing: false,
+            style: 1,
+        };
+        for (style, width) in [(0, 160), (1, 308), (2, 96)] {
+            paint.style = style;
+            let frames = [None, Some(false), Some(true)].map(|state| {
+                paint.rows[0].mic_muted = state;
+                let mut canvas = Canvas::new(width, 40).unwrap();
+                render(&mut canvas, &paint).unwrap();
+                canvas.pixels().to_vec()
+            });
+            assert_ne!(frames[0], frames[1]);
+            assert_ne!(frames[0], frames[2]);
+            assert_ne!(frames[1], frames[2]);
+        }
+    }
+
+    #[test]
     fn detailed_pills_render_with_transparency() {
         for width in [280, 350] {
             let mut canvas = Canvas::new(width, 80).unwrap();
@@ -811,6 +868,7 @@ mod tests {
                         level: Level::Tier(0),
                         charging: false,
                         low: true,
+                        mic_muted: None,
                         demo: true,
                     },
                     Row {
@@ -820,6 +878,7 @@ mod tests {
                         level: Level::Percent(53),
                         charging: true,
                         low: false,
+                        mic_muted: Some(true),
                         demo: true,
                     },
                 ],

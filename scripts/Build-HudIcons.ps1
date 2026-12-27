@@ -6,7 +6,7 @@ $icons = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/device-icons.json')
 $size = 64
 $stride = $size * 4
 $masks = [System.Collections.Generic.List[byte]]::new()
-foreach ($kind in 'controller','headset','mouse','keyboard','other') {
+foreach ($kind in 'controller','headset','mouse','keyboard','other','mic','micOff') {
     $path = [Windows.Media.Geometry]::Parse($icons.$kind)
     $visual = [Windows.Media.DrawingVisual]::new()
     $drawing = $visual.RenderOpen()

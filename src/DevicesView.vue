@@ -1,31 +1,12 @@
 <script setup>
 import {t,plural} from './i18n.js'
-import {invoke} from '@tauri-apps/api/core'
-import {computed,shallowRef,watch} from 'vue'
+import {computed} from 'vue'
 import {Plus,RefreshCw} from 'lucide-vue-next'
 import DeviceCard from './DeviceCard.vue'
 
-const props=defineProps({monitorMic:Boolean,shownDevices:Array,settings:Object,overlayReadable:Array,readingAges:Object,
+const props=defineProps({mics:Object,shownDevices:Array,settings:Object,overlayReadable:Array,readingAges:Object,
   cardHistory:Object,loadingCardHistory:Boolean,searching:Boolean,ready:Boolean,prefs:Function,deviceOption:Function})
 defineEmits(['refresh','discover','open-history','open-health','manual-level','battery-mode'])
-
-const muted=shallowRef([])
-const headsets=computed(()=>props.monitorMic ? props.shownDevices
-  .filter(d=>!d.offline && d.category==='headset' && d.source!=='manual' && d.level!=='unknown')
-  .map(d=>d.id).join('\n') : '')
-watch(headsets,(ids,_,onCleanup)=>{
-  muted.value=[]
-  if(!ids) return
-  let stopped=false,timer
-  onCleanup(()=>{stopped=true;clearTimeout(timer)})
-  async function refresh(){
-    const result=await invoke('muted_headsets').catch(()=>[])
-    if(stopped) return
-    muted.value=result
-    timer=setTimeout(refresh,4000)
-  }
-  void refresh()
-},{immediate:true})
 
 const deviceGroups=computed(()=>[
   {id:'active',title:t('ui.activos'),devices:props.shownDevices.filter(device=>!device.offline)},
@@ -79,7 +60,7 @@ function setThreshold(device,text){
   <section v-for="group in deviceGroups" :key="group.id" class="device-group" :class="{'offline-group':group.id==='offline'}" :aria-labelledby="'devices-'+group.id">
     <h2 :id="'devices-'+group.id" class="device-group-heading"><i aria-hidden="true"></i>{{group.title}}</h2>
     <div class="device-grid" :class="{'dense-grid':settings.compact_cards}">
-      <DeviceCard v-for="(device,index) in group.devices" :key="device.id" :device="device" :mic-muted="muted.includes(device.id)" :options="prefs(device.id)"
+      <DeviceCard v-for="(device,index) in group.devices" :key="device.id" :device="device" :mic-muted="device.offline ? null : mics?.[device.id] ?? null" :options="prefs(device.id)"
         :reading-age="readingAges[device.id]" :chart="cardHistory?.charts?.[device.id]"
         :history-unavailable="historyUnavailable(device.id)" :history-enabled="settings.history" :notify-stale="settings.notify_stale"
         :manual-reading="settings.manual_devices[device.id]" :manual-order="settings.manual_order" :can-move-up="index>0" :can-move-down="index<group.devices.length-1"

@@ -2,12 +2,13 @@
 import {readingSource} from './readingSource.js'
 import {t} from './i18n.js'
 import {computed} from 'vue'
-import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,MicOff,Zap} from 'lucide-vue-next'
+import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
+import MicStatus from './MicStatus.vue'
 import DeviceIconPicker from './DeviceIconPicker.vue'
 import {displayName,labels,levelText,tone} from './model.js'
 
 const props=defineProps({
-  micMuted:Boolean,device:Object,options:Object,readingAge:String,chart:Object,historyUnavailable:String,
+  micMuted:{type:Boolean,default:null},device:Object,options:Object,readingAge:String,chart:Object,historyUnavailable:String,
   historyEnabled:Boolean,manualOrder:Boolean,notifyStale:Boolean,canConfigure:Boolean,
   canMoveUp:Boolean,canMoveDown:Boolean,manualReading:Object,
 })
@@ -53,7 +54,7 @@ function duration(minutes){
       <div v-if="!device.offline" class="charge-reading">
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
-          <span v-if="micMuted" class="mic-muted" role="img" :aria-label="t('mic.muted')" :title="t('mic.muted')"><MicOff :size="18" aria-hidden="true"/></span>
+          <MicStatus :muted="micMuted"/>
         </span>
         <small v-if="device.charging">{{t('ui.cargando_2')}}</small>
         <small v-else-if="device.source==='manual'">{{t('ui.lectura_manual')}}</small>

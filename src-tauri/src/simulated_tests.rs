@@ -65,6 +65,7 @@ fn model() -> Model {
         discovery_scene: crate::review::DiscoveryScene::Mixed,
         automatic_seen_pending: false,
         inventory: Vec::new(),
+        mics: Default::default(),
         layers: BTreeMap::new(),
         history: Some(History::open(Path::new(":memory:")).unwrap()),
         db_preferences: false,
@@ -165,6 +166,28 @@ fn upower_suspend_disconnect_and_reconnect_keep_the_measurement_time() {
         [(START, 82), (wake + 2, 79)]
     );
     assert!(m.notices.is_empty());
+}
+
+#[test]
+fn microphone_reaches_the_hud_without_a_panel_or_a_new_battery_reading() {
+    let mut m = model();
+    apply(
+        &mut m,
+        vec![reading(HEADSET, Level::Percent(78), START)],
+        START,
+    );
+    for style in 0..=2 {
+        m.settings.profiles[0].style = style;
+        for state in [None, Some(true), Some(false), None] {
+            m.mics = state
+                .map(|value| BTreeMap::from([(HEADSET.to_owned(), value)]))
+                .unwrap_or_default();
+            let layers = build_layers_at(&m, START);
+            let row = &layers.values().next().unwrap().widgets[0].rows[0];
+            assert_eq!(row.mic_muted, state);
+            assert_eq!(row.level, Level::Percent(78));
+        }
+    }
 }
 
 #[test]

@@ -179,6 +179,12 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); margi
 .readings { display: grid; grid-auto-rows: calc(40px*var(--widget-zoom,1)); font-family: "Segoe UI",sans-serif; max-width: 100%; }
 .readings.horizontal { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .reading { background: #101721; color: #fff; border-radius: calc(11px*var(--widget-zoom,1)); margin: 1px; padding: 0 calc(10px*var(--widget-zoom,1)); font-size: calc(16px*var(--widget-zoom,1)); display: flex; align-items: center; gap: calc(7px*var(--widget-zoom,1)); width: min(100%,calc(280px*var(--widget-zoom,1))); font-weight: 600; white-space: nowrap; overflow: hidden; }
+.reading .mic-state { color:#fff; }
+.reading .mic-state.muted { color:#ff9b91; }
+.reading .mic-state svg { width:calc(18px*var(--widget-zoom,1)); height:calc(18px*var(--widget-zoom,1)); }
+.style-1 .reading.with-mic { width:min(100%,calc(306px*var(--widget-zoom,1))); }
+.style-0 .reading.with-mic { width:calc(158px*var(--widget-zoom,1)); }
+.style-2 .reading.with-mic { width:calc(94px*var(--widget-zoom,1)); }
 .reading-icon { width: calc(21px*var(--widget-zoom,1)); height: calc(21px*var(--widget-zoom,1)); }
 .style-0 .reading,.style-2 .reading { justify-content: center; }
 .style-0 .reading { width: calc(132px*var(--widget-zoom,1)); }
@@ -334,7 +340,8 @@ nav button { min-height: 39px; }
 .card-title strong { flex: 1; min-width: 0; font-size: 14px; }
 .charge-reading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 9px; }
 .charge-reading small { font-size: 11px; }
-.mic-muted { display: inline-flex; align-items: center; color: var(--text); }
+.mic-state.muted { color:var(--critical); }
+.mic-state { display: inline-flex; align-items: center; color: var(--text); }
 .charge-value { display: inline-flex; align-items: center; gap: 5px; font-size: 38px; font-weight: 660; letter-spacing: -.07em; line-height: 1; font-variant-numeric: tabular-nums; }
 [data-tone="low"] .charge-value, [data-tone="critical"] .charge-value { color: var(--state); }
 .charge-value.text-level { font-size: 21px; letter-spacing: -.03em; }

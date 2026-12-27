@@ -7,7 +7,7 @@ use gtk::{cairo, gdk, glib, prelude::*};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use tauri::AppHandle;
 
-const MASKS: &[u8; 5 * 64 * 64] = include_bytes!("../hud-icons.alpha");
+use crate::{icon_index, MASKS};
 const BACKGROUND: u32 = 0x101721;
 const TEXT: u32 = 0xffffff;
 const GOOD: u32 = 0x89efcc;
@@ -394,14 +394,8 @@ fn rounded(context: &cairo::Context, x: f64, y: f64, w: f64, h: f64, radius: f64
     context.close_path();
 }
 
-fn icon(context: &cairo::Context, kind: &str, x: f64, y: f64, size: f64) {
-    let index = match kind {
-        "controller" => 0,
-        "headset" => 1,
-        "mouse" => 2,
-        "keyboard" => 3,
-        _ => 4,
-    };
+fn icon(context: &cairo::Context, kind: &str, color: u32, x: f64, y: f64, size: f64) {
+    let index = icon_index(kind);
     ICONS.with(|icons| {
         if let Some(mask) = icons.get(index) {
             if context.save().is_err() {
@@ -409,7 +403,7 @@ fn icon(context: &cairo::Context, kind: &str, x: f64, y: f64, size: f64) {
             }
             context.translate(x, y);
             context.scale(size / 64.0, size / 64.0);
-            rgba(context, TEXT, 1.0);
+            rgba(context, color, 1.0);
             let _ = context.mask_surface(mask, 0.0, 0.0);
             let _ = context.restore();
         }
@@ -517,23 +511,41 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
         let status = width(context, &value);
         let icon_size = (21.0 * zoom).min(h - 4.0);
         let gap = 7.0 * zoom;
+        let mic_size = 18.0 * zoom;
+        let mic_space = if row.mic_muted.is_some() {
+            mic_size + gap
+        } else {
+            0.0
+        };
         let left = if paint.style == 1 {
             x + inset
         } else {
-            x + ((w - icon_size - gap - status) / 2.0).max(inset)
+            x + ((w - icon_size - gap - status - mic_space) / 2.0).max(inset)
         };
         let right = if paint.style == 1 {
             x + w - inset
         } else {
-            (left + icon_size + gap + status).min(x + w - inset)
+            (left + icon_size + gap + status + mic_space).min(x + w - inset)
         };
         icon(
             context,
             &row.icon,
+            TEXT,
             left,
             y + (h - icon_size) / 2.0,
             icon_size,
         );
+        if let Some(muted) = row.mic_muted {
+            icon(
+                context,
+                if muted { "micOff" } else { "mic" },
+                if muted { CRITICAL } else { TEXT },
+                right - mic_size,
+                y + (h - mic_size) / 2.0,
+                mic_size,
+            );
+        }
+        let right = right - mic_space;
         let color = if row.level.score() <= 20 {
             CRITICAL
         } else if row.level.score() <= 40 {

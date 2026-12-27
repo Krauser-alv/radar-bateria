@@ -1,4 +1,5 @@
 {
+  "mic.unmuted": "Microphone unmuted in system settings",
   "mic.muted": "Microphone muted in system settings",
   "data.chart_recent": "The chart shows the {count} most recent readings in the selected period.",
   "ui.secciones": "Sections",
