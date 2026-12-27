@@ -2,7 +2,7 @@
 
 # Radar de Batería
 
-[**Página oficial**](https://batteryradar.pages.dev/) · [English website](https://batteryradar.pages.dev/en/) · [Descargas / Downloads](https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.2)
+[**Página oficial**](https://batteryradar.pages.dev/) · [English website](https://batteryradar.pages.dev/en/) · [Descargas / Downloads](https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.3)
 
 Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el indicador flotante puede seguir visible con el panel cerrado. En Linux, el panel lee las baterías que el sistema expone mediante UPower. Los ajustes y las lecturas se guardan localmente.
 
@@ -30,22 +30,22 @@ Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el i
 *Capturas con datos de ejemplo. Selecciona una imagen para ampliarla.*<br>
 *Screenshots use sample data. Select an image to enlarge it.*
 
-## Novedades de la 1.2.2 / What’s new
+## Novedades de la 1.2.3 / What’s new
 
-En Ajustes puedes activar los avisos diarios y la descarga automática. Radar verifica la firma y la versión antes de instalar. Tú decides cuándo reiniciar. El panel mantiene visible el aviso y confirma la nueva versión cuando arranca. Acerca de Radar reúne las novedades, la ayuda, los créditos de Battery Hub y los enlaces para enviar comentarios.
+Actualizaciones y Ayuda comparten una fila en pantallas amplias. En ventanas estrechas se muestran una debajo de la otra. Consulta el historial de versiones desde Ayuda. Las instalaciones nuevas activan los avisos diarios y la descarga automática. Radar mantiene las preferencias guardadas y te pide confirmar el reinicio.
 
-Turn on daily notifications and automatic downloads in Settings. Radar verifies the signature and version before installing. You decide when to restart. The dashboard keeps the update notice visible and confirms the new version at launch. About Radar brings together release notes, support, Battery Hub credits and feedback links.
+Desde la 1.2.2, abre Ajustes y busca actualizaciones si todavía no recibiste el aviso. Si desactivaste la descarga automática, puedes descargar la actualización desde Radar. Para versiones anteriores, haz un respaldo, cierra Radar e instala la misma edición. Si usas el portátil, conserva app/Volt-data.
 
-Si usas una versión anterior, haz un respaldo y cierra Radar. Descarga e instala esta versión una vez con la misma edición. En la portátil, conserva app/Volt-data. La actualización integrada estará disponible para las siguientes versiones firmadas. En Linux, los paquetes DEB y RPM necesitan autorización del sistema mediante pkexec.
+Updates and Help sit side by side on wide screens and stack in narrow windows. Open the version history directly from Help. New installations enable daily alerts and automatic downloads. Radar keeps saved preferences and asks you to confirm the restart.
 
-If you use an earlier version, back up your data and close Radar. Download and install this version once using the same edition. Keep app/Volt-data for portable installations. The built-in updater will be available for subsequent signed releases. On Linux, DEB and RPM updates require system approval through pkexec.
+On 1.2.2, open Settings and check for updates if you haven’t received an alert. If automatic downloads are off, you can download the update in Radar. For older versions, back up your data, close Radar and install the same edition. Keep app/Volt-data for portable installations.
 
 ## Instalación
 
 | Sistema | Descargas | SHA-256 |
 | --- | --- | --- |
-| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/SHA256SUMS.txt) |
-| Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/SHA256SUMS-Linux.txt) |
+| Windows x64 | [Instalador](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Windows-x64-Setup.exe) · [Portable EXE](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Windows-x64-Portable.exe) · [Portable ZIP](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Windows-x64-Portable.zip) | [Huellas de Windows](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/SHA256SUMS.txt) |
+| Linux x86-64 · experimental | [DEB](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Linux-x86_64.deb) · [RPM](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Linux-x86_64.rpm) · [AppImage](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/Radar-de-Bateria-1.2.3-Linux-x86_64.AppImage) | [Huellas de Linux](https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.3/SHA256SUMS-Linux.txt) |
 
 ### Windows x64
 
@@ -57,8 +57,8 @@ Windows 10 u 11 de 64 bits con Microsoft Edge WebView2 Runtime.
 
 ### Linux x86-64 · edición experimental
 
-- **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.2.2-Linux-x86_64.deb`.
-- **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.2.2-Linux-x86_64.rpm`.
+- **Debian y Ubuntu.** Instala el archivo `.deb` con el gestor de paquetes o con `sudo apt install ./Radar-de-Bateria-1.2.3-Linux-x86_64.deb`.
+- **Fedora y distribuciones compatibles con sus dependencias.** Instala el archivo `.rpm` con `sudo dnf install ./Radar-de-Bateria-1.2.3-Linux-x86_64.rpm`.
 - **AppImage.** Dale permiso de ejecución al archivo y ábrelo. Para mostrar baterías, el sistema debe tener UPower activo. Si el entorno carece de FUSE, puedes usar `--appimage-extract-and-run`.
 
 La edición experimental incluye el panel, las lecturas detectadas por UPower, las preferencias y el historial. En Linux, el indicador funciona en X11 y Wayland con Layer Shell, con vista compacta en otros entornos. El atajo global, el inicio automático, XInput y la calibración HID son funciones de Windows. La bandeja en Linux depende del entorno de escritorio. Las compilaciones se prueban en Ubuntu y la instalación del RPM se valida en Fedora. La compatibilidad con periféricos físicos en Linux sigue pendiente. [Compatibilidad y dependencias](docs/COMPATIBILIDAD.md#linux-x86-64)

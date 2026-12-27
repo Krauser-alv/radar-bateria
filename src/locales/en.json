@@ -527,7 +527,7 @@
   "about.news": "Show what’s new after updating",
   "about.newsHint": "After you install a new version, you’ll see a summary of the changes.",
   "about.installed": "What’s new in Radar {version}",
-  "about.summary": "You can now download updates in Radar, choose when to restart and find help and credits in Settings.",
+  "about.summary": "Updates and Help sit side by side on wide screens and stack in narrow windows. Open the version history directly from Help. New installations enable daily alerts and automatic downloads. Radar keeps saved preferences and asks you to confirm the restart.",
   "about.dismiss": "Got it",
   "about.support": "Help and community",
   "about.web": "Visit the official website",

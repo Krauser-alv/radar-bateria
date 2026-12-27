@@ -90,7 +90,7 @@ pub fn start(app: &AppHandle, automatic: bool) {
         let Some((version, asset)) = package(&s.disk) else {
             return;
         };
-        if automatic && (!s.disk.auto_download || matches!(s.transfer, Transfer::Failed)) {
+        if automatic && (!s.disk.auto_download() || matches!(s.transfer, Transfer::Failed)) {
             return;
         }
         if matches!(s.transfer, Transfer::Installing | Transfer::Downloading)
@@ -108,7 +108,7 @@ pub fn start(app: &AppHandle, automatic: bool) {
         let updates = app.state::<Updates>();
         let mut s = updates.state.lock().unwrap();
         s.transfer = if package(&s.disk).is_some_and(|(v, _)| v == version)
-            && (!automatic || s.disk.auto_download)
+            && (!automatic || s.disk.auto_download())
         {
             result
                 .map(|p| Transfer::Ready(Box::new(p)))

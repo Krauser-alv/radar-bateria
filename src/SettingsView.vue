@@ -1,10 +1,10 @@
 <script setup>
-import {t,systemLanguage} from './i18n.js'
+import {t,language,systemLanguage} from './i18n.js'
 import {computed} from 'vue'
 import UpdateSettings from './UpdateSettings.vue'
 import DataSettings from './DataSettings.vue'
 import {version} from '../package.json'
-import {ChevronDown,Info,Monitor,Move} from 'lucide-vue-next'
+import {ArrowUpRight,ChevronDown,Info,Monitor,Move} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
 import Segmented from './Segmented.vue'
 import SettingRow from './SettingRow.vue'
@@ -205,16 +205,21 @@ function setNumber(object,key,event,min,max){
       </section>
 
       </template>
-      <template v-if="native">
-        <h2 class="group-label">{{t('about.updates')}}</h2>
-        <section class="card settings-card">
-          <UpdateSettings :settings="settings" :snapshot="snapshot" :action="action"/>
-        </section>
-      </template>
+    </div>
+    <div v-if="native" class="settings-column">
+      <h2 class="group-label">{{t('about.updates')}}</h2>
+      <section class="card settings-card">
+        <UpdateSettings :settings="settings" :snapshot="snapshot" :action="action"/>
+      </section>
+    </div>
+    <div class="settings-column">
       <h2 class="group-label">{{t('ui.ayuda')}}</h2>
       <section class="card settings-card">
         <SettingRow :title="t('about.support')" :hint="t('about.links')">
           <button @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button>
+        </SettingRow>
+        <SettingRow v-if="native" :title="t('about.notes')" :hint="t('about.notesHint')">
+          <button @click="action('about_link','notes_'+language)">{{t('ui.ver_historial')}}<ArrowUpRight :size="15"/></button>
         </SettingRow>
         <SettingRow :title="t('ui.buscar_problemas')" :hint="t('ui.repite_la_deteccion_y_comprueba_las_lecturas_de_tus_dispositivos')">
           <button :disabled="searching" @click="$emit('check-device')">{{searching?t('ui.comprobando'):t('ui.comprobar')}}</button>

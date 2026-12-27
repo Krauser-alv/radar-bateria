@@ -40,7 +40,7 @@ pub struct View {
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct DiskState {
-    auto_download: bool,
+    auto_download: Option<bool>,
     installing: Option<String>,
     installed: bool,
     running: Option<String>,
@@ -398,6 +398,10 @@ impl Offer {
 }
 
 impl DiskState {
+    fn auto_download(&self) -> bool {
+        self.auto_download.unwrap_or(true)
+    }
+
     fn record_start(&mut self, current: &str) {
         let previous = self.running.as_deref().or_else(|| {
             self.cached
@@ -494,7 +498,7 @@ impl Updates {
         let target = target();
         let offer = state.disk.visible(target, crate::now());
         View {
-            auto_download: state.disk.auto_download,
+            auto_download: state.disk.auto_download(),
             transfer: state.transfer.label(offer),
             installed: state.disk.installed,
             show_news: state.disk.news_seen.is_some(),
@@ -563,7 +567,7 @@ pub fn preference(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let updates = app.state::<Updates>();
     let mut state = updates.state.lock().unwrap();
     let mut next = state.disk.clone();
-    next.auto_download = enabled;
+    next.auto_download = Some(enabled);
     state.save(next)?;
     drop(state);
     if enabled {
@@ -581,6 +585,22 @@ pub fn ack(app: &AppHandle) -> Result<(), String> {
     }
     state.save(next)
 }
+#[test]
+fn automatic_updates_default_on_and_preserve_opt_out() {
+    assert!(crate::domain::Settings::default().check_updates);
+    let settings: crate::domain::Settings =
+        serde_json::from_str(r#"{"check_updates":false}"#).unwrap();
+    assert!(!settings.check_updates);
+    assert!(DiskState::default().auto_download());
+    let legacy: DiskState = serde_json::from_str("{}").unwrap();
+    assert!(legacy.auto_download());
+    let disabled: DiskState = serde_json::from_str(r#"{"auto_download":false}"#).unwrap();
+    let saved = serde_json::to_vec(&disabled).unwrap();
+    assert!(!serde_json::from_slice::<DiskState>(&saved)
+        .unwrap()
+        .auto_download());
+}
+
 #[test]
 fn successful_update_requires_the_new_binary() {
     let mut disk = DiskState::default();

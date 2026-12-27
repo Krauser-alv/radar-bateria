@@ -527,7 +527,7 @@
   "about.news": "Mostrar las novedades al actualizar",
   "about.newsHint": "Al instalar una versión nueva, verás un aviso con los cambios.",
   "about.installed": "Novedades de Radar {version}",
-  "about.summary": "Ahora puedes descargar actualizaciones desde Radar, elegir cuándo reiniciar y consultar la ayuda y los créditos en Ajustes.",
+  "about.summary": "Actualizaciones y Ayuda comparten una fila en pantallas amplias. En ventanas estrechas se muestran una debajo de la otra. Consulta el historial de versiones desde Ayuda. Las instalaciones nuevas activan los avisos diarios y la descarga automática. Radar mantiene las preferencias guardadas y te pide confirmar el reinicio.",
   "about.dismiss": "Entendido",
   "about.support": "Ayuda y comunidad",
   "about.web": "Visitar la página oficial",

@@ -1,4 +1,26 @@
 {
+  "1.2.3": {
+    "sourceTitle": "Radar de Batería 1.2.3 · Ajustes y actualizaciones",
+    "title": "Radar de Batería 1.2.3 · Settings and updates",
+    "source": [
+      "Ajustes más claros",
+      "Actualizaciones y Ayuda comparten una fila en pantallas amplias. En ventanas estrechas se muestran una debajo de la otra.",
+      "Consulta el historial de versiones desde Ayuda.",
+      "Las instalaciones nuevas activan los avisos diarios y la descarga automática. Radar mantiene las preferencias guardadas y te pide confirmar el reinicio.",
+      "Cómo actualizar",
+      "Desde la 1.2.2, abre Ajustes y busca actualizaciones si todavía no recibiste el aviso. Si desactivaste la descarga automática, puedes descargar la actualización desde Radar.",
+      "Para versiones anteriores, haz un respaldo, cierra Radar e instala la misma edición. Si usas el portátil, conserva app/Volt-data."
+    ],
+    "notes": [
+      "Clearer settings",
+      "Updates and Help sit side by side on wide screens and stack in narrow windows.",
+      "Open the version history directly from Help.",
+      "New installations enable daily alerts and automatic downloads. Radar keeps saved preferences and asks you to confirm the restart.",
+      "How to update",
+      "On 1.2.2, open Settings and check for updates if you haven’t received an alert. If automatic downloads are off, you can download the update in Radar.",
+      "For older versions, back up your data, close Radar and install the same edition. Keep app/Volt-data for portable installations."
+    ]
+  },
   "1.2.2": {
     "sourceTitle": "Radar de Batería 1.2.2 · Actualizaciones y ayuda",
     "title": "Radar de Batería 1.2.2 · Updates and help",

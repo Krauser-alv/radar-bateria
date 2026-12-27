@@ -427,7 +427,7 @@ nav button { min-height: 39px; }
 }
 .settings-footer h2 { color: var(--muted); font-size: 12px; font-weight: 600; }
 .settings-footer p { margin-top: 3px; font-size: 11px; }
-.settings-footer button { max-width: 138px; color: var(--critical); border: 0; background: color-mix(in srgb,var(--critical) 14%,var(--panel)); }
+.settings-footer button { max-width: 100%; color: var(--critical); border: 0; background: color-mix(in srgb,var(--critical) 14%,var(--panel)); }
 
 .battery-toast {
   position: fixed; right: 24px; bottom: 24px; z-index: 10; width: min(345px, calc(100% - 32px));

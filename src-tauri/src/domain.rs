@@ -295,8 +295,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 4,
-            check_updates: false,
-            update_prompt_seen: false,
+            check_updates: true,
+            update_prompt_seen: true,
             language: crate::i18n::Preference::default(),
             enabled: true,
             active: "gaming".into(),
