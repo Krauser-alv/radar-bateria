@@ -71,7 +71,7 @@ function status(device){
       </select>
     </label>
     <div v-if="rawGroups.some(([,rows])=>rows.length)" class="discovery-toolbar">
-      <label class="discovery-input"><Search :size="16" aria-hidden="true"/><input v-model="query" type="search" :aria-label="t('redesign.discovery_search')" :placeholder="t('redesign.discovery_search')"/></label>
+      <label class="discovery-input search-field"><Search :size="16" aria-hidden="true"/><input v-model="query" type="search" :aria-label="t('redesign.discovery_search')" :placeholder="t('redesign.discovery_search')"/></label>
       <Segmented v-if="filterOptions.length>1" v-model="filter" :label="t('redesign.connection_filter')" :options="filterOptions"/>
     </div>
     <p v-if="searching" role="status" class="muted">{{t('discover.searching_detail')}}</p>
@@ -97,7 +97,7 @@ function status(device){
       </div>
       <div class="card discover-list" :class="{'discovery-registered':kind==='registered'}">
       <div v-for="device in devices" :key="device.id" class="discover-row">
-        <DeviceIcon :row="icon(device)" :size="20"/>
+        <span class="found-device-icon"><DeviceIcon :row="icon(device)" :size="19"/></span>
         <div>
           <div class="discover-title"><strong>{{deviceName(device)}}</strong></div>
           <small v-if="method(device)">{{method(device)}}</small>

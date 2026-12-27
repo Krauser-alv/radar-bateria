@@ -61,6 +61,14 @@ onUnmounted(()=>{request++;clearInterval(timer)})
     <p v-if="view.incomplete" class="feedback" role="status">{{t('ui.el_sistema_no_pudo_completar_la_lectura_de_todas_las_baterias_internas')}}</p>
     <p v-if="!view.history_available" class="feedback" role="status">{{t('ui.el_historial_de_autonomia_no_esta_disponible')}}</p>
     <p v-else-if="!view.history_enabled && view.peripherals.length" class="feedback" role="status">{{t('ui.activa_el_registro_de_lecturas_en_ajustes_para_recopilar_nuevas_sesiones')}}</p>
+    <section v-if="view.peripherals.length" class="health-group" aria-labelledby="health-peripherals">
+      <h2 id="health-peripherals">{{t('ui.perifericos')}} <small>{{view.peripherals.length}}</small></h2>
+      <div class="health-grid">
+        <BatteryHealthCard v-for="(entry,index) in [...view.peripherals].sort((a,b)=>Number(b.id===device)-Number(a.id===device))"
+          :key="entry.id" :entry="entry" :name="prefs(entry.id).alias || entry.name" :initially-open="device?entry.id===device:index<2"
+          :options="prefs(entry.id).battery" @metadata="emit('option',entry.id,'battery',$event)"/>
+      </div>
+    </section>
     <section v-if="view.batteries.length" class="health-group" aria-labelledby="health-internal">
       <h2 id="health-internal">{{t('ui.baterias_internas')}}</h2>
       <p v-if="view.system_charge != null" class="muted">{{t('ui.carga_del_sistema')}} {{view.system_charge}} %</p>
@@ -68,15 +76,6 @@ onUnmounted(()=>{request++;clearInterval(timer)})
         <BatteryHealthCard v-for="(battery,index) in view.batteries" :key="battery.id" :entry="battery" :initially-open="battery.id===device" internal
           :name="view.batteries.length===1 ? t('ui.bateria_principal') : t('health.battery_number',{count:index+1})"
           :options="prefs(battery.id).battery" @metadata="emit('option',battery.id,'battery',$event)"/>
-      </div>
-    </section>
-    <section v-if="view.peripherals.length" class="health-group" aria-labelledby="health-peripherals">
-      <h2 id="health-peripherals">{{t('ui.perifericos')}} <small>{{view.peripherals.length}}</small></h2>
-      <p class="muted">{{t('health.peripheral_help')}}</p>
-      <div class="health-grid">
-        <BatteryHealthCard v-for="entry in [...view.peripherals].sort((a,b)=>Number(b.id===device)-Number(a.id===device))"
-          :key="entry.id" :entry="entry" :name="prefs(entry.id).alias || entry.name" :initially-open="entry.id===device"
-          :options="prefs(entry.id).battery" @metadata="emit('option',entry.id,'battery',$event)"/>
       </div>
     </section>
     <div v-if="!view.batteries.length && !view.peripherals.length && !view.incomplete" class="empty">

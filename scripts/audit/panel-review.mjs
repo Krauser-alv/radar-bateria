@@ -53,7 +53,7 @@ try{
    }
    for(const [theme,index] of [['light',1],['dark',2]]){
     await wait(()=>execute('document.querySelector(".shell")?.dataset.view==="settings" && !!document.querySelector(".segmented")'))
-    assert.equal(await click('.segmented button',index),true)
+    assert.equal(await click('#setting-theme .segmented button',index),true)
     await wait(()=>execute('document.querySelector(".shell").dataset.theme === '+JSON.stringify(theme)))
     assert.equal(await click('#setting-material .segmented button',1),true)
     await wait(()=>execute('document.querySelector(".shell")?.dataset.surface==="glass"'))

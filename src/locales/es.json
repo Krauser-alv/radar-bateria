@@ -625,5 +625,8 @@
   "redesign.progress": "Progreso de las sesiones comparables",
   "redesign.session_progress": "{count} de {target} sesiones comparables",
   "redesign.recent_discharge": "Descarga reciente observada",
-  "redesign.discharge_range": "Descarga observada de {from} a {to}"
+  "redesign.discharge_range": "Descarga observada de {from} a {to}",
+  "redesign.battery.good": "Carga adecuada",
+  "redesign.battery.low": "Carga baja",
+  "redesign.battery.critical": "Carga crítica"
 }

@@ -625,5 +625,8 @@
   "redesign.progress": "Comparable session progress",
   "redesign.session_progress": "{count} of {target} comparable sessions",
   "redesign.recent_discharge": "Recently observed discharge",
-  "redesign.discharge_range": "Observed discharge from {from} to {to}"
+  "redesign.discharge_range": "Observed discharge from {from} to {to}",
+  "redesign.battery.good": "Battery level good",
+  "redesign.battery.low": "Low battery",
+  "redesign.battery.critical": "Critical battery"
 }

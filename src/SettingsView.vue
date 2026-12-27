@@ -5,7 +5,7 @@ import AppearanceChoices from './AppearanceChoices.vue'
 import UpdateSettings from './UpdateSettings.vue'
 import DataSettings from './DataSettings.vue'
 import {version} from '../package.json'
-import {ArrowUpRight,ChevronDown,Info,Monitor,Move} from 'lucide-vue-next'
+import {ArrowUpRight,ChevronDown,Info,Monitor,Move,Search} from 'lucide-vue-next'
 import Indicator from './Indicator.vue'
 import Segmented from './Segmented.vue'
 import SettingRow from './SettingRow.vue'
@@ -87,7 +87,7 @@ function setNumber(object,key,event,min,max){
     <div class="settings-tabs" role="group" :aria-label="t('redesign.settings_categories')">
       <button v-for="[id,label] in categories" v-show="native || id!=='data'" :key="id" type="button" :aria-pressed="category===id" @click="selectCategory(id)">{{t(label)}}</button>
     </div>
-    <input v-model="query" type="search" class="settings-search" :aria-label="t('redesign.settings_search')" :placeholder="t('redesign.settings_search')" @keydown.escape="query=''" />
+    <label class="settings-search search-field"><Search :size="15" aria-hidden="true"/><input v-model="query" type="search" :aria-label="t('redesign.settings_search')" :placeholder="t('redesign.settings_search')" @keydown.escape="query=''" /></label>
   </div>
   <div v-if="query.trim()" class="card settings-results">
     <p v-if="!results.length" role="status">{{t('redesign.settings_no_results')}}</p>
@@ -98,6 +98,15 @@ function setNumber(object,key,event,min,max){
   <div class="settings-category" :data-highlight="highlighted">
     <div v-if="category==='appearance'" id="section-appearance" class="settings-column" tabindex="-1">
       <AppearanceChoices v-model="settings.appearance" />
+      <h2 class="group-label">{{t('appearance.material')}}</h2>
+      <section id="setting-material" class="card settings-card" tabindex="-1">
+        <SettingRow :title="t('appearance.material')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':'appearance.material_hint')">
+          <Segmented v-model="settings.appearance.surface" :label="t('appearance.material')" :options="[['solid',t('appearance.solid')],['glass',t('appearance.glass')]]" />
+        </SettingRow>
+        <SettingRow v-if="settings.appearance.surface==='glass'" :title="t('appearance.intensity')" :disabled="!!snapshot.reduce_transparency">
+          <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')"/><output>{{settings.appearance.glass_intensity}} %</output></label>
+        </SettingRow>
+      </section>
       <h2 class="group-label">{{t('ui.apariencia')}}</h2>
       <section class="card settings-card">
         <SettingRow id="setting-theme" tabindex="-1" :title="t('ui.tema')" :hint="t('ui.igual_que_el_sistema_o_un_modo_fijo')">
@@ -112,15 +121,6 @@ function setNumber(object,key,event,min,max){
         </SettingRow>
         <SettingRow :title="t('ui.reducir_animaciones')" :hint="t('ui.desactiva_las_transiciones_y_el_resaltado_al_pasar_el_raton')">
           <SwitchControl v-model="settings.reduce_motion" :label="t('ui.reducir_animaciones')"/>
-        </SettingRow>
-      </section>
-      <h2 class="group-label">{{t('appearance.material')}}</h2>
-      <section id="setting-material" class="card settings-card" tabindex="-1">
-        <SettingRow :title="t('appearance.material')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':'appearance.material_hint')">
-          <Segmented v-model="settings.appearance.surface" :label="t('appearance.material')" :options="[['solid',t('appearance.solid')],['glass',t('appearance.glass')]]" />
-        </SettingRow>
-        <SettingRow v-if="settings.appearance.surface==='glass'" :title="t('appearance.intensity')" :disabled="!!snapshot.reduce_transparency">
-          <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')"/><output>{{settings.appearance.glass_intensity}} %</output></label>
         </SettingRow>
       </section>
     </div>

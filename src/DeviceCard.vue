@@ -21,6 +21,11 @@ const chargeWidth=computed(()=>{
   if(typeof level?.tier==='number') return (level.tier+1)*25
   return 0
 })
+const status=computed(()=>{
+  if(props.device.offline || props.device.category==='internal' || props.device.source==='manual' || props.device.charging)return ''
+  const level=props.device.level
+  return level?.percent!==undefined || level?.tier!==undefined?t('redesign.battery.'+tone(props.device)):''
+})
 const runtime=computed(()=>props.historyEnabled?props.chart?.runtime:null)
 const runtimeLabel=computed(()=>{
   const level=props.device.level
@@ -49,7 +54,7 @@ function duration(minutes){
       <span class="card-title">
         <DeviceIconPicker :device="device" :name="name" :model-value="options.icon" @update:model-value="$emit('option','icon',$event)"/>
         <span class="device-identity"><strong>{{name}}</strong>
-          <small v-if="method(device) || lastSeen && device.offline">{{method(device)}}<template v-if="lastSeen && device.offline">{{method(device)?' · ':''}}{{t('redesign.last_seen',{date:lastSeen})}}</template></small>
+          <small v-if="method(device) || status || lastSeen && device.offline">{{method(device)}}<template v-if="status">{{method(device)?' · ':''}}<span class="device-battery-status">{{status}}</span></template><template v-if="lastSeen && device.offline">{{method(device)?' · ':''}}{{t('redesign.last_seen',{date:lastSeen})}}</template></small>
         </span>
         <span class="device-more" aria-hidden="true"><ChevronDown :size="16"/></span>
       </span>
