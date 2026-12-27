@@ -103,6 +103,31 @@ pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
     Ok(s)
 }
 
+#[cfg(test)]
+#[test]
+fn appearance_legacy_migration_preserves_profile_and_data_preferences() {
+    use crate::domain::{AppIcon, Palette, Surface};
+    let fresh = Settings::default();
+    assert_eq!(fresh.appearance.palette, Palette::Emerald);
+    assert_eq!(fresh.appearance.surface, Surface::Solid);
+    let mut old = serde_json::to_value(fresh).unwrap();
+    old.as_object_mut().unwrap().remove("appearance");
+    old["retention"] = 90.into();
+    old["language"] = "en".into();
+    old["profiles"][0]["opacity"] = 23.into();
+    let mut settings = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(settings.appearance.palette, Palette::Violet);
+    assert_eq!(settings.retention, 90);
+    assert_eq!(settings.language, crate::i18n::Preference::En);
+    assert_eq!(settings.profiles[0].opacity, 23);
+    settings.appearance.icon = AppIcon::Sweep;
+    settings.appearance.surface = Surface::Glass;
+    let restored = parse(&serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert_eq!(restored.appearance, settings.appearance);
+    settings.appearance.glass_intensity = 101;
+    assert!(settings.validate().is_err());
+}
+
 pub fn save(dir: &Path, s: &Settings) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
     parse(&bytes)?;

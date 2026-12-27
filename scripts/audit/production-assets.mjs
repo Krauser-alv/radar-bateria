@@ -9,6 +9,7 @@ const markers=[
   'Escenario de revisión con datos ficticios','Review scenario with simulated data',
   'Review Battery Source','review:source-transition','Review Bluetooth Headphones','review:receiver-waiting',
   'Volt-1.2-review-large','--app-review','--health-review',
+  '--redesign-review','Volt-1.3-hardware-review','review_mic','redesign.review_mic',
 ]
 
 const assets=readdirSync(dist,{recursive:true,withFileTypes:true}).filter(entry=>!entry.isDirectory())

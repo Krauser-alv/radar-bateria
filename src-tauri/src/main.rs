@@ -2,6 +2,7 @@
 
 mod backup;
 mod battery;
+mod brand;
 mod data;
 mod device_catalog;
 #[cfg_attr(target_os = "linux", path = "linux/devices.rs")]
@@ -88,6 +89,7 @@ struct Widget {
     geometry: Rect,
     layout: Layout,
     opacity: u8,
+    glass: bool,
 }
 #[derive(Clone, Debug)]
 struct Layer {
@@ -160,6 +162,8 @@ struct Model {
     revision: u64,
     screens: Vec<Screen>,
     hud_capabilities: HudCapabilities,
+    reduce_transparency: bool,
+    native_brand: (domain::Palette, domain::AppIcon),
     compact_open: bool,
     pads: Vec<Device>,
     other: Vec<Device>,
@@ -708,6 +712,9 @@ fn build_layers_at(m: &Model, at: u64) -> BTreeMap<String, Layer> {
             geometry: bounds,
             layout,
             opacity,
+            glass: m.settings.appearance.hud_glass
+                && m.hud_capabilities.transparency
+                && !m.reduce_transparency,
         };
         let id = screen.id.clone();
         let layer = layers.entry(id).or_insert_with(|| Layer {
@@ -769,10 +776,31 @@ pub fn close_compact_indicator(app: &AppHandle) {
 fn changed(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        update_brand(&handle);
         draw(&handle);
         let _ = handle.emit_to("main", "volt-change", ());
     });
 }
+fn update_brand(app: &AppHandle) {
+    let appearance = {
+        let state = app.state::<Shared>();
+        let mut model = state.model.lock().unwrap();
+        let appearance = model.settings.appearance.clone();
+        let choice = (appearance.palette, appearance.icon);
+        if choice == model.native_brand {
+            return;
+        }
+        model.native_brand = choice;
+        appearance
+    };
+    if let Some(tray) = app.tray_by_id("volt") {
+        let _ = tray.set_icon(Some(brand::icon(&appearance)));
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_icon(brand::icon(&appearance));
+    }
+}
+
 fn app_title() -> &'static str {
     if tauri::is_dev() {
         i18n::tr("review.title")
@@ -807,10 +835,13 @@ pub fn show_panel(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let review_data = {
-            let model = app.state::<Shared>();
-            let model = model.model.lock().unwrap();
-            (model.health_review || model.app_review).then(|| model.dir.join("webview"))
+        let (review_data, icon) = {
+            let state = app.state::<Shared>();
+            let model = state.model.lock().unwrap();
+            (
+                (model.health_review || model.app_review).then(|| model.dir.join("webview")),
+                brand::icon(&model.settings.appearance),
+            )
         };
         let window = app
             .config()
@@ -830,7 +861,8 @@ pub fn show_panel(app: &AppHandle) {
                 };
                 builder
                     .title(app_title())
-                    .build()
+                    .icon(icon)
+                    .and_then(WebviewWindowBuilder::build)
                     .map_err(|e| e.to_string())
             });
         let state = app.state::<Shared>();
@@ -913,6 +945,7 @@ pub fn screen_change(app: &AppHandle) {
             let mut model = state.model.lock().unwrap();
             model.screens = screens;
             model.hud_capabilities = capabilities;
+            model.reduce_transparency = native::reduces_transparency();
         }
         changed(&handle);
     });
@@ -947,6 +980,7 @@ struct Snapshot {
     rows: Vec<Row>,
     screens: Vec<Screen>,
     hud_capabilities: HudCapabilities,
+    reduce_transparency: bool,
     compact_open: bool,
     demo: usize,
     searching: bool,
@@ -1041,6 +1075,7 @@ fn snapshot(state: State<Shared>, updates: State<updates::Updates>) -> Snapshot 
         rows: m.rows(0),
         screens: m.screens.clone(),
         hud_capabilities: m.hud_capabilities.clone(),
+        reduce_transparency: m.reduce_transparency,
         compact_open: m.compact_open,
         demo: m.demo,
         searching: m.is_searching(),
@@ -1250,6 +1285,18 @@ fn action(
             state.refresh.store(true, Ordering::Relaxed);
             state.scan.store(true, Ordering::Relaxed);
             screen_change(app);
+        }
+        #[cfg(not(feature = "custom-protocol"))]
+        "review_mic" => {
+            let mut model = state.model.lock().unwrap();
+            if !model.app_review || model.discovery_review {
+                return Err(i18n::tr("native.unknown_action").into());
+            }
+            let mut mics = model.mics.clone();
+            let id = "review:headset";
+            let muted = !mics.get(id).copied().unwrap_or(false);
+            mics.insert(id.into(), muted);
+            model.update_mics(mics, Instant::now());
         }
         #[cfg(not(feature = "custom-protocol"))]
         "review_discovery" => {
@@ -2101,7 +2148,8 @@ fn about_opens_only_known_destinations() {
 }
 
 fn main() {
-    let Some(instance) = native::instance() else {
+    let redesign_review = tauri::is_dev() && std::env::args().any(|arg| arg == "--redesign-review");
+    let Some(instance) = native::instance(redesign_review) else {
         return;
     };
     let activation = instance.signal;
@@ -2141,7 +2189,11 @@ fn main() {
             #[cfg(feature = "custom-protocol")]
             let discovery_review = false;
             let dir = if app_review {
-                std::env::current_exe()?.with_file_name(if discovery_review {
+                std::env::current_exe()?.with_file_name(if redesign_review && large_review {
+                    "Volt-1.3-review-large"
+                } else if redesign_review {
+                    "Volt-1.3-review"
+                } else if discovery_review {
                     "Volt-1.2-discovery-review"
                 } else if large_review {
                     "Volt-1.2-review-large"
@@ -2149,7 +2201,11 @@ fn main() {
                     "Volt-1.2-review"
                 })
             } else if health_review {
-                std::env::current_exe()?.with_file_name("Volt-health-review")
+                std::env::current_exe()?.with_file_name(if redesign_review {
+                    "Volt-1.3-hardware-review"
+                } else {
+                    "Volt-health-review"
+                })
             } else if portable {
                 let executable = std::env::current_exe()?;
                 executable.with_file_name("Volt-data")
@@ -2252,6 +2308,8 @@ fn main() {
                     known_devices.insert(id, entry);
                 }
             }
+            let native_brand = (settings.appearance.palette, settings.appearance.icon);
+            let initial_icon = brand::icon(&settings.appearance);
             let model = Model {
                 dir,
                 health_review,
@@ -2260,6 +2318,8 @@ fn main() {
                 revision: 0,
                 screens: native::screens(app.handle()),
                 hud_capabilities: hud_capabilities(),
+                reduce_transparency: native::reduces_transparency(),
+                native_brand,
                 compact_open: app_review && std::env::args().any(|arg| arg == "--review-compact"),
                 pads: Vec::new(),
                 other: Vec::new(),
@@ -2315,7 +2375,7 @@ fn main() {
             });
             let menu = tray_menu(app.handle())?;
             app.manage(TrayMenu(menu.clone()));
-            let mut builder = TrayIconBuilder::with_id("volt")
+            let builder = TrayIconBuilder::with_id("volt")
                 .menu(&menu)
                 .tooltip(app_title())
                 .show_menu_on_left_click(false)
@@ -2332,10 +2392,7 @@ fn main() {
                         show_panel(tray.app_handle());
                     }
                 });
-            if let Some(icon) = app.default_window_icon() {
-                builder = builder.icon(icon.clone());
-            }
-            builder.build(app)?;
+            builder.icon(initial_icon).build(app)?;
             native::watch_activation(activation, app.handle().clone());
             refresh_native_language(app.handle());
             updates::maybe_check(app.handle());
@@ -2346,7 +2403,7 @@ fn main() {
             }
             #[cfg(not(feature = "custom-protocol"))]
             if app_review {
-                review::start(app.handle());
+                review::start(app.handle(), redesign_review);
                 return Ok(());
             }
             workers(app.handle());

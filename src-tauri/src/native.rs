@@ -1,3 +1,26 @@
+pub fn reduces_transparency() -> bool {
+    use windows::UI::ViewManagement::UISettings;
+    use windows_sys::Win32::UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        WindowsAndMessaging::{SystemParametersInfoW, SPI_GETHIGHCONTRAST},
+    };
+    let mut contrast = HIGHCONTRASTW::default();
+    contrast.cbSize = std::mem::size_of::<HIGHCONTRASTW>() as u32;
+    let high_contrast = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            (&mut contrast as *mut HIGHCONTRASTW).cast(),
+            0,
+        )
+    } != 0
+        && contrast.dwFlags & HCF_HIGHCONTRASTON != 0;
+    high_contrast
+        || UISettings::new()
+            .and_then(|settings| settings.AdvancedEffectsEnabled())
+            .is_ok_and(|enabled| !enabled)
+}
+
 use crate::geometry::{Rect, Screen};
 use std::{
     ffi::OsString,
@@ -175,9 +198,11 @@ impl Drop for Instance {
     }
 }
 
-pub fn instance() -> Option<Instance> {
+pub fn instance(redesign_review: bool) -> Option<Instance> {
     unsafe {
-        let namespace = if tauri::is_dev() {
+        let namespace = if redesign_review {
+            "Local\\dev.krauser.volt.redesign"
+        } else if tauri::is_dev() {
             "Local\\dev.krauser.volt.test"
         } else {
             "Local\\dev.krauser.volt"

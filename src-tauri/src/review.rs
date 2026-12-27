@@ -117,6 +117,8 @@ pub fn configure(settings: &mut Settings, discovery: bool) {
     settings.show_internal_batteries = Some(true);
     settings.shortcut_enabled = false;
     settings.startup = false;
+    settings.check_updates = false;
+    settings.update_prompt_seen = true;
     settings.enabled = false;
 }
 
@@ -303,20 +305,28 @@ fn power(at: u64) -> InternalScan {
     }
 }
 
-pub fn start(app: &AppHandle) {
+pub fn start(app: &AppHandle, redesign: bool) {
     let handle = app.clone();
     std::thread::spawn(move || {
         let state = handle.state::<Shared>();
         let mut due = Instant::now();
         {
             let mut model = state.model.lock().unwrap();
-            if model.discovery_review && !model.settings.devices.contains_key("review:hidden") {
+            if (model.discovery_review || redesign)
+                && !model.settings.devices.contains_key("review:hidden")
+            {
                 model
                     .settings
                     .devices
                     .entry("review:hidden".into())
                     .or_default()
                     .hidden = true;
+                if let Some(tracked) = model.settings.tracked.as_mut() {
+                    tracked.insert("review:hidden".into());
+                }
+            }
+            if !model.discovery_review {
+                model.mics.insert("review:headset".into(), false);
             }
             model.remember_device(KnownDevice {
                 id: OFFLINE.into(),
@@ -330,6 +340,7 @@ pub fn start(app: &AppHandle) {
             let at = now();
             let mut model = state.model.lock().unwrap();
             let editing = model.edit.is_some();
+            let mic_expired = model.expire_mics(Instant::now());
             let refresh = requested || Instant::now() >= due;
             if refresh {
                 if model.discovery_review {
@@ -340,7 +351,15 @@ pub fn start(app: &AppHandle) {
                     model.other = devices;
                     model.discovery_extra = candidates;
                 } else {
-                    model.other = readings(at);
+                    let mut devices = readings(at);
+                    if redesign {
+                        let (additional, candidates) = discovery_devices(at, DiscoveryScene::Mixed);
+                        devices.extend(additional.into_iter().filter(|device| {
+                            model.settings.bluetooth || device.connection != "bluetooth"
+                        }));
+                        model.discovery_extra = candidates;
+                    }
+                    model.other = devices;
                 }
                 model.update_power(power(at), at);
                 model.apply_readings(at);
@@ -351,7 +370,7 @@ pub fn start(app: &AppHandle) {
                 due = Instant::now() + Duration::from_secs(model.settings.poll_devices_secs);
             }
             drop(model);
-            if refresh {
+            if refresh || mic_expired {
                 changed(&handle);
             }
             if editing {

@@ -1,6 +1,7 @@
 <script setup>
 import {t,language,systemLanguage} from './i18n.js'
-import {computed} from 'vue'
+import {computed,nextTick,ref} from 'vue'
+import AppearanceChoices from './AppearanceChoices.vue'
 import UpdateSettings from './UpdateSettings.vue'
 import DataSettings from './DataSettings.vue'
 import {version} from '../package.json'
@@ -16,6 +17,39 @@ const props=defineProps({settings:Object,profile:Object,snapshot:Object,selectab
 const emit=defineEmits(['about','check-device','open-history','notice'])
 const linux=computed(()=>props.snapshot.diagnostic?.platform==='linux')
 const caps=computed(()=>props.snapshot.hud_capabilities ?? {floating:!linux.value,transparency:!linux.value,click_through:!linux.value,positioning:!linux.value,multi_monitor:!linux.value,global_shortcut:!linux.value,fullscreen_detection:!linux.value,drag:!linux.value,compact:linux.value})
+const category=defineModel('category',{type:String,required:true})
+const query=ref(''), highlighted=ref('')
+const categories=[['appearance','ui.apariencia'],['indicator','ui.indicador_flotante'],['notifications','ui.notificaciones'],
+  ['monitoring','redesign.monitoring'],['data','redesign.storage'],['support','redesign.support']]
+const searchable=[
+  ['appearance','palette','appearance.color','redesign.key_theme'],['appearance','icon','appearance.icon','redesign.key_theme'],
+  ['appearance','theme','ui.tema','redesign.key_theme'],['appearance','material','appearance.material','appearance.intensity'],
+  ['appearance','language','ui.idioma','redesign.key_language'],['appearance','cards','ui.tamano_de_las_tarjetas','ui.orden_de_los_dispositivos'],
+  ['indicator','hud','ui.indicador_flotante','redesign.key_mic'],['indicator','opacity','ui.opacidad','appearance.hud_glass'],
+  ['notifications','notifications','ui.notificaciones','ui.umbral_de_bateria_baja'],
+  ['monitoring','startup','ui.inicio','redesign.key_startup'],['monitoring','bluetooth','ui.lecturas_bluetooth','ui.intervalo_de_actualizacion'],
+  ['data','history','ui.historial','redesign.key_data'],['support','updates','about.updates','redesign.key_updates'],
+  ['support','help','ui.ayuda','about.support'],
+]
+function normalize(value){return value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase()}
+const results=computed(()=>{
+  const words=normalize(query.value.trim()).split(/\s+/).filter(Boolean)
+  if(!words.length)return []
+  return searchable.filter(([group,,label,keyword])=>{
+    if(group==='data'&&!props.native)return false
+    const text=normalize(t(label)+' '+t(keyword))
+    return words.every(word=>text.includes(word))
+  })
+})
+function selectCategory(value){category.value=value;query.value='';highlighted.value=''}
+async function reveal([group,id]){
+  selectCategory(group)
+  await nextTick()
+  const target=document.getElementById('setting-'+id) ?? document.getElementById('section-'+group)
+  target?.focus({preventScroll:true})
+  target?.scrollIntoView({block:'nearest'})
+  highlighted.value=target?.id??''
+}
 const placementKey=defineModel('placementKey',{type:String,required:true})
 const shortcutDraft=defineModel('shortcutDraft',{type:String,required:true})
 const name=device=>props.prefs(device.id).alias || device.name
@@ -24,6 +58,8 @@ const demoControl=computed(()=>import.meta.env.DEV ? {
   description:props.snapshot.demo?t('ui.datos_de_ejemplo'):null,
   toggle:()=>props.action('demo',props.snapshot.demo?'0':'2'),
 } : null)
+const micControl=computed(()=>import.meta.env.DEV && props.snapshot.app_review && !props.snapshot.discovery_review
+  ? {label:t('redesign.review_mic'),toggle:()=>props.action('review_mic')}:null)
 const previewRows=computed(()=>import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows)
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
 
@@ -46,17 +82,29 @@ function setNumber(object,key,event,min,max){
 </script>
 
 <template>
-  <header class="view-heading"><h1>{{t('ui.ajustes')}}</h1><button class="open-about" @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button></header>
-  <div class="settings-layout">
-    <div class="settings-column">
-
+  <header class="view-heading"><div><h1>{{t('ui.ajustes')}}</h1><p>{{t('redesign.settings_intro')}}</p></div><button class="open-about" @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button></header>
+  <div class="settings-toolbar">
+    <div class="settings-tabs" role="group" :aria-label="t('redesign.settings_categories')">
+      <button v-for="[id,label] in categories" v-show="native || id!=='data'" :key="id" type="button" :aria-pressed="category===id" @click="selectCategory(id)">{{t(label)}}</button>
+    </div>
+    <input v-model="query" type="search" class="settings-search" :aria-label="t('redesign.settings_search')" :placeholder="t('redesign.settings_search')" @keydown.escape="query=''" />
+  </div>
+  <div v-if="query.trim()" class="card settings-results">
+    <p v-if="!results.length" role="status">{{t('redesign.settings_no_results')}}</p>
+    <button v-for="match in results" :key="match[1]" type="button" @click="reveal(match)">
+      <span>{{t(match[2])}}</span><small>{{t(categories.find(([id])=>id===match[0])[1])}}</small>
+    </button>
+  </div>
+  <div class="settings-category" :data-highlight="highlighted">
+    <div v-if="category==='appearance'" id="section-appearance" class="settings-column" tabindex="-1">
+      <AppearanceChoices v-model="settings.appearance" />
       <h2 class="group-label">{{t('ui.apariencia')}}</h2>
       <section class="card settings-card">
-        <SettingRow :title="t('ui.tema')" :hint="t('ui.igual_que_el_sistema_o_un_modo_fijo')">
+        <SettingRow id="setting-theme" tabindex="-1" :title="t('ui.tema')" :hint="t('ui.igual_que_el_sistema_o_un_modo_fijo')">
           <Segmented v-model="profile.theme.mode" :label="t('ui.tema')" :options="[['system',t('ui.sistema')],['light',t('ui.claro')],['dark',t('ui.oscuro')]]"/>
         </SettingRow>
-        <SettingRow :title="t('ui.idioma')" :hint="t('ui.idioma_de_la_interfaz')"><select v-model="settings.language" :aria-label="t('ui.idioma')" class="locale-select"><option value="system">{{t('language.system',{language:t(systemLanguage==='en'?'language.english':'language.spanish')})}}</option><option value="es" lang="es">Español</option><option value="en" lang="en">English</option></select></SettingRow>
-        <SettingRow :title="t('ui.tamano_de_las_tarjetas')" :hint="t('ui.tarjetas_detalladas_o_una_cuadricula_compacta')">
+        <SettingRow id="setting-language" tabindex="-1" :title="t('ui.idioma')" :hint="t('ui.idioma_de_la_interfaz')"><select v-model="settings.language" :aria-label="t('ui.idioma')" class="locale-select"><option value="system">{{t('language.system',{language:t(systemLanguage==='en'?'language.english':'language.spanish')})}}</option><option value="es" lang="es">Español</option><option value="en" lang="en">English</option></select></SettingRow>
+        <SettingRow id="setting-cards" tabindex="-1" :title="t('ui.tamano_de_las_tarjetas')" :hint="t('ui.tarjetas_detalladas_o_una_cuadricula_compacta')">
           <Segmented v-model="settings.compact_cards" :label="t('ui.tamano_de_las_tarjetas')" :options="[[false,t('ui.detalladas')],[true,t('ui.compactas')]]"/>
         </SettingRow>
         <SettingRow :title="t('ui.orden_de_los_dispositivos')" :hint="t('ui.primero_los_mas_urgentes_o_arrastra_las_tarjetas_a_tu_orden')">
@@ -66,13 +114,27 @@ function setNumber(object,key,event,min,max){
           <SwitchControl v-model="settings.reduce_motion" :label="t('ui.reducir_animaciones')"/>
         </SettingRow>
       </section>
+      <h2 class="group-label">{{t('appearance.material')}}</h2>
+      <section id="setting-material" class="card settings-card" tabindex="-1">
+        <SettingRow :title="t('appearance.material')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':'appearance.material_hint')">
+          <Segmented v-model="settings.appearance.surface" :label="t('appearance.material')" :options="[['solid',t('appearance.solid')],['glass',t('appearance.glass')]]" />
+        </SettingRow>
+        <SettingRow v-if="settings.appearance.surface==='glass'" :title="t('appearance.intensity')" :disabled="!!snapshot.reduce_transparency">
+          <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')"/><output>{{settings.appearance.glass_intensity}} %</output></label>
+        </SettingRow>
+      </section>
+    </div>
 
+    <div v-else-if="category==='indicator'" id="section-indicator" class="settings-column" tabindex="-1">
       <h2 class="group-label">{{t('ui.indicador_flotante')}}</h2>
       <template v-if="caps.floating">
-      <section class="card settings-card indicator-section">
+      <section id="setting-hud" class="card settings-card indicator-section" tabindex="-1">
         <p v-if="linux" class="platform-note">{{caps.session === 'x11' ? 'X11' : 'Wayland'}} · {{t('hud.linux_no_shortcut')}}</p>
         <p v-if="linux && !caps.transparency" class="platform-note">{{t('hud.transparency_unavailable')}}</p>
         <p v-if="linux && !caps.click_through" class="platform-note">{{t('hud.click_through_unavailable')}}</p>
+        <SettingRow :title="t('appearance.hud_glass')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':!caps.transparency?'hud.transparency_unavailable':'appearance.hud_glass_hint')">
+          <SwitchControl v-model="settings.appearance.hud_glass" :disabled="!caps.transparency || !!snapshot.reduce_transparency" :label="t('appearance.hud_glass')"/>
+        </SettingRow>
         <div class="section-heading settings-row">
           <span class="minor-icon"><Monitor :size="18"/></span>
           <div class="settings-label"><strong>{{t('ui.mostrar_dispositivos_conectados')}}</strong><small>{{demoControl?.description ?? t('ui.usa_el_modo_sin_bordes_al_jugar_indica_un_nivel_estimado')}}</small></div>
@@ -80,6 +142,7 @@ function setNumber(object,key,event,min,max){
         </div>
         <div class="settings-row quick-actions">
           <button v-if="demoControl" @click="demoControl.toggle">{{demoControl.label}}</button>
+          <button v-if="micControl" @click="micControl.toggle">{{micControl.label}}</button>
           <button v-if="caps.drag" @click="action(snapshot.editing?'stop_edit':'edit')"><Move :size="15"/> {{snapshot.editing?t('ui.terminar_edicion'):t('ui.mover')}}</button>
         </div>
         <SettingRow :title="t('ui.estilo')">
@@ -92,7 +155,7 @@ function setNumber(object,key,event,min,max){
           <Segmented v-model="profile.size" :label="t('ui.tamano')" :options="sizeOptions"/>
         </SettingRow>
         <SettingRow :title="t('ui.solo_mandos')"><SwitchControl v-model="profile.controllers" :label="t('ui.solo_mandos')"/></SettingRow>
-        <SettingRow :title="t('ui.opacidad')" :disabled="!caps.transparency">
+        <SettingRow id="setting-opacity" tabindex="-1" :title="t('ui.opacidad')" :disabled="!caps.transparency">
           <span class="stepper"><input :aria-label="t('ui.opacidad')" type="number" min="10" max="100" :disabled="!caps.transparency" :value="profile.opacity" @change="setNumber(profile,'opacity',$event,10,100)"/> %</span>
         </SettingRow>
         <SettingRow :title="t('ui.opacidad_inteligente')" :hint="t('ui.sube_la_opacidad_al_100_cuando_la_bateria_este_baja')" :disabled="!caps.transparency">
@@ -149,8 +212,8 @@ function setNumber(object,key,event,min,max){
       </section>
 
     </div>
-    <div class="settings-column">
-      <h2 class="group-label">{{t('ui.notificaciones')}}</h2>
+    <div v-else-if="category==='notifications'" id="section-notifications" class="settings-column" tabindex="-1">
+      <h2 class="group-label" id="setting-notifications" tabindex="-1">{{t('ui.notificaciones')}}</h2>
       <section class="card settings-card">
         <SettingRow :title="t('ui.avisos_de_bateria_baja')" :hint="t('ui.avisa_cuando_un_dispositivo_baja_del_umbral')">
           <SwitchControl v-model="profile.alerts" :label="t('ui.avisos_de_bateria_baja')"/>
@@ -174,7 +237,9 @@ function setNumber(object,key,event,min,max){
         </div>
       </section>
 
-      <h2 class="group-label">{{t('ui.inicio')}}</h2>
+    </div>
+    <div v-else-if="category==='monitoring'" id="section-monitoring" class="settings-column" tabindex="-1">
+      <h2 class="group-label" id="setting-startup" tabindex="-1">{{t('ui.inicio')}}</h2>
       <section class="card settings-card">
         <SettingRow v-if="!linux" :title="t('ui.abrir_al_iniciar_sesion')" :hint="t('ui.abre_la_aplicacion_al_iniciar_windows')"><SwitchControl v-model="settings.startup" :label="t('ui.abrir_al_iniciar_sesion')"/></SettingRow>
         <SettingRow v-if="!linux" :title="t('ui.iniciar_minimizado')" :hint="t('ui.empieza_en_la_bandeja_sin_ventana')" :disabled="!settings.startup"><SwitchControl v-model="settings.startup_minimized" :label="t('ui.iniciar_minimizado')" :disabled="!settings.startup"/></SettingRow>
@@ -186,7 +251,7 @@ function setNumber(object,key,event,min,max){
         <SettingRow :title="t('ui.intervalo_de_actualizacion')" :hint="t('ui.frecuencia_de_lectura_para_bluetooth_usb_y_otros_perifericos')">
           <span class="stepper"><input :aria-label="t('ui.intervalo_de_actualizacion_de_dispositivos')" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</span>
         </SettingRow>
-        <SettingRow :title="t('ui.lecturas_bluetooth')"><SwitchControl v-model="settings.bluetooth" :label="t('ui.lecturas_bluetooth')"/></SettingRow>
+        <SettingRow id="setting-bluetooth" tabindex="-1" :title="t('ui.lecturas_bluetooth')"><SwitchControl v-model="settings.bluetooth" :label="t('ui.lecturas_bluetooth')"/></SettingRow>
         <SettingRow v-if="native" :title="t('ui.bateria_interna_en_dispositivos')" :hint="t('ui.la_bateria_del_equipo_siempre_esta_disponible_en_salud_de_bateria')">
           <SwitchControl :model-value="settings.show_internal_batteries ?? snapshot.internal_devices_shown ?? false"
             :label="t('ui.bateria_interna_en_dispositivos')" @update:model-value="settings.show_internal_batteries=$event"/>
@@ -206,14 +271,16 @@ function setNumber(object,key,event,min,max){
 
       </template>
     </div>
-    <div v-if="native" class="settings-column">
-      <h2 class="group-label">{{t('about.updates')}}</h2>
-      <section class="card settings-card">
-        <UpdateSettings :settings="settings" :snapshot="snapshot" :action="action"/>
-      </section>
+    <div v-else-if="category==='data' && native" id="section-data" class="settings-column" tabindex="-1">
+      <h2 id="setting-history" class="group-label" tabindex="-1">{{t('redesign.storage')}}</h2>
+      <section class="card settings-card"><DataSettings :settings="settings" :native="native" :flush="flush" :reload="reload" @open-history="$emit('open-history')"/></section>
     </div>
-    <div class="settings-column">
-      <h2 class="group-label">{{t('ui.ayuda')}}</h2>
+    <div v-else id="section-support" class="settings-column" tabindex="-1">
+      <template v-if="native">
+        <h2 class="group-label" id="setting-updates" tabindex="-1">{{t('about.updates')}}</h2>
+        <section class="card settings-card"><UpdateSettings :settings="settings" :snapshot="snapshot" :action="action"/></section>
+      </template>
+      <h2 class="group-label" id="setting-help" tabindex="-1">{{t('ui.ayuda')}}</h2>
       <section class="card settings-card">
         <SettingRow :title="t('about.support')" :hint="t('about.links')">
           <button @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button>
@@ -227,7 +294,6 @@ function setNumber(object,key,event,min,max){
         <div v-if="diagnostic" class="settings-row recent-notices">
           <div><strong>{{selectableDevices.length}} {{t('ui.dispositivos_disponibles_para_el_indicador')}}</strong><small>{{snapshot.diagnostic?.sqlite?t('ui.historial_local_disponible'):t('ui.historial_local_no_disponible')}}</small><small class="path">{{snapshot.diagnostic?.data_path}}</small></div>
         </div>
-        <DataSettings :settings="settings" :native="native" :flush="flush" :reload="reload" @open-history="$emit('open-history')"/>
       </section>
 
     </div>

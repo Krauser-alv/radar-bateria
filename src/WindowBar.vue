@@ -6,7 +6,8 @@ import {getCurrentWindow} from '@tauri-apps/api/window'
 import {Copy,Minus,Square,X} from 'lucide-vue-next'
 import {version} from '../package.json'
 import {appName} from './model.js'
-import logo from '../src-tauri/icons/icon.ico?url'
+import BrandMark from './BrandMark.vue'
+defineProps({icon:String})
 
 const emit=defineEmits(['error','minimized'])
 const windowHandle=isTauri()?getCurrentWindow():null
@@ -58,7 +59,7 @@ onUnmounted(()=>{
 
 <template>
   <header class="window-bar" data-tauri-drag-region>
-    <img class="window-logo" :src="logo" alt="" width="20" height="20" draggable="false" data-tauri-drag-region/>
+    <BrandMark class="window-logo" :variant="icon" :size="16" data-tauri-drag-region/>
     <span data-tauri-drag-region>{{title}}</span>
     <div v-if="windowHandle" class="window-controls">
       <button type="button" :title="t('ui.minimizar')" :aria-label="t('ui.minimizar')" @click="control('minimize')"><Minus :size="13"/></button>

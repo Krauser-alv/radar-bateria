@@ -39,6 +39,8 @@ fn model() -> Model {
             drag: true,
             ..HudCapabilities::default()
         },
+        reduce_transparency: false,
+        native_brand: (domain::Palette::Emerald, domain::AppIcon::Bolt),
         compact_open: false,
         pads: Vec::new(),
         other: Vec::new(),

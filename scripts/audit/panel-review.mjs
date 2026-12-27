@@ -46,10 +46,19 @@ try{
    await wait(()=>execute('!!document.querySelector("select.locale-select")'))
    await execute(`(()=>{const select=document.querySelector("select.locale-select");select.value=${JSON.stringify(lang)};select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`)
    await wait(()=>execute('document.documentElement.lang === '+JSON.stringify(lang)))
+   await wait(()=>execute('!!document.querySelector(".appearance-choices")'))
+   for(const palette of ['emerald','blue','violet']){
+    assert.equal(await click('.palettes button',['emerald','blue','violet'].indexOf(palette)),true)
+    await wait(()=>execute('document.querySelector(".shell")?.dataset.palette==='+JSON.stringify(palette)))
+   }
    for(const [theme,index] of [['light',1],['dark',2]]){
     await wait(()=>execute('document.querySelector(".shell")?.dataset.view==="settings" && !!document.querySelector(".segmented")'))
     assert.equal(await click('.segmented button',index),true)
     await wait(()=>execute('document.querySelector(".shell").dataset.theme === '+JSON.stringify(theme)))
+    assert.equal(await click('#setting-material .segmented button',1),true)
+    await wait(()=>execute('document.querySelector(".shell")?.dataset.surface==="glass"'))
+    assert.equal(await click('#setting-material .segmented button',0),true)
+    await wait(()=>execute('document.querySelector(".shell")?.dataset.surface==="solid"'))
     for(const [view,nav,labels] of [['settings',3,['Ajustes','Settings']],['devices',0,['Dispositivos','Devices']],['discover',1,['Añadir dispositivo','Add device']],['health',2,['Salud de batería','Battery health']]]){
      if(view!=='settings')assert.equal(await click('nav button',nav),true)
      await wait(async()=>await h1()===labels[lang==='en'?1:0])
@@ -65,6 +74,7 @@ try{
  }
  await click('nav button',3)
  await wait(()=>execute('document.querySelector(".shell")?.dataset.view==="settings"'))
+ assert.equal(await click('.settings-tabs button',4),true)
  const checkSafety=() => {
    const storage=[...document.querySelectorAll('details.settings-details')].find(detail=>detail.querySelector('summary')?.textContent.includes('Data and storage'));
    if (!storage) return null;

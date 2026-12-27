@@ -1,12 +1,13 @@
 <script setup>
-import {computed} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
-import {Bluetooth, Radar, RefreshCw} from 'lucide-vue-next'
+import {Bluetooth, Radar, RefreshCw, Search} from 'lucide-vue-next'
 import DeviceIcon from './DeviceIcon.vue'
 import {t} from './i18n.js'
-import {levelText} from './model.js'
+import {kinds,levelText} from './model.js'
+import Segmented from './Segmented.vue'
 import {method} from './readingSource.js'
-import {discoveryGroups} from './discovery.js'
+import {discoveryGroups,matchesDiscovery,transportGroup} from './discovery.js'
 
 const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean})
 const emit=defineEmits(['search','add','add-all','review','history','bluetooth','error'])
@@ -19,10 +20,25 @@ const scenario=computed(()=>import.meta.env.DEV && props.snapshot.discovery_revi
   },
 } : null)
 const groups=computed(()=>discoveryGroups(props.snapshot,props.settings))
-const nextGroups=computed(()=>[
-  ['compatible',groups.value.compatible],['other',groups.value.other],
-].filter(([,devices])=>devices.length))
-const empty=computed(()=>props.ready && props.searched && !props.searching && !nextGroups.value.length)
+const filter=ref('all'), query=ref('')
+const rawGroups=computed(()=>{
+  const {compatible,other,registered}=groups.value
+  return [
+    ['compatible',compatible.filter(d=>!d.hidden)],
+    ['configuration',other.filter(d=>d.calibration && !d.hidden && d.level!=='wired')],
+    ['other',other.filter(d=>!d.calibration && !d.hidden)],
+    ['hidden',[...compatible,...other,...registered].filter(d=>d.hidden)],
+    ['registered',registered.filter(d=>!d.hidden)],
+  ]
+})
+const filterOptions=computed(()=>{
+  const available=new Set(rawGroups.value.flatMap(([,rows])=>rows.map(transportGroup)))
+  return ['all','usb','bluetooth','xinput','other'].filter(id=>id==='all' || available.has(id) && (id!=='xinput' || props.snapshot.diagnostic?.platform!=='linux'))
+    .map(id=>[id,t('redesign.filter.'+id)])
+})
+watch(filterOptions,options=>{if(!options.some(([id])=>id===filter.value))filter.value='all'})
+const visibleGroups=computed(()=>rawGroups.value.map(([id,rows])=>[id,rows.filter(d=>matchesDiscovery(d,filter.value,query.value,[deviceName(d),method(d),kinds.value[d.category]]))]).filter(([,rows])=>rows.length))
+const empty=computed(()=>props.ready && props.searched && !props.searching && !rawGroups.value.slice(0,4).some(([,rows])=>rows.length))
 function deviceName(device){
   const alias=props.settings.devices[device.id]?.alias
   if(alias) return alias
@@ -54,7 +70,12 @@ function status(device){
         <option v-for="[value,label] in scenario.options" :key="value" :value="value">{{label}}</option>
       </select>
     </label>
+    <div v-if="rawGroups.some(([,rows])=>rows.length)" class="discovery-toolbar">
+      <label class="discovery-input"><Search :size="16" aria-hidden="true"/><input v-model="query" type="search" :aria-label="t('redesign.discovery_search')" :placeholder="t('redesign.discovery_search')"/></label>
+      <Segmented v-if="filterOptions.length>1" v-model="filter" :label="t('redesign.connection_filter')" :options="filterOptions"/>
+    </div>
     <p v-if="searching" role="status" class="muted">{{t('discover.searching_detail')}}</p>
+    <p v-else-if="!visibleGroups.length && (query.trim() || filter!=='all')" role="status">{{t('redesign.discovery_no_matches')}}</p>
     <div v-if="empty" class="empty card">
       <span class="empty-icon"><Radar :size="29" aria-hidden="true"/></span>
       <h2>{{t('discover.empty')}}</h2>
@@ -68,13 +89,14 @@ function status(device){
         </button>
       </details>
     </div>
-    <template v-for="[kind,devices] of nextGroups" :key="kind">
+    <section v-for="[kind,devices] of visibleGroups" :key="kind" class="discover-category" :aria-labelledby="'found-'+kind">
       <div class="discover-heading">
-        <h2 class="group-label">{{t('discover.group.'+kind)}}</h2>
+        <h2 :id="'found-'+kind" class="group-label">{{t(kind==='registered'?'discover.registered':'discover.group.'+kind)}} <small>{{devices.length}}</small></h2>
         <button v-if="kind==='compatible' && groups.addable.length>1" :disabled="!ready || searching"
           @click="$emit('add-all',groups.addable)">{{t('discover.add_all',{count:groups.addable.length})}}</button>
       </div>
-      <div v-for="device in devices" :key="device.id" class="discover-row card">
+      <div class="card discover-list" :class="{'discovery-registered':kind==='registered'}">
+      <div v-for="device in devices" :key="device.id" class="discover-row">
         <DeviceIcon :row="icon(device)" :size="20"/>
         <div>
           <div class="discover-title"><strong>{{deviceName(device)}}</strong></div>
@@ -82,19 +104,11 @@ function status(device){
           <small>{{status(device)}}</small>
         </div>
         <button v-if="device.hidden" class="primary" :disabled="searching" @click="$emit('add',device)">{{t('discover.show')}}</button>
+        <button v-else-if="kind==='registered' && device.known && snapshot.diagnostic?.sqlite" :disabled="searching" @click="$emit('history',device.id)">{{t('ui.abrir_historial')}}</button>
         <button v-else-if="kind==='compatible'" class="primary" :disabled="searching" @click="$emit('add',device)">{{t('ui.anadir')}}</button>
-        <button v-else class="primary" :disabled="searching" @click="$emit('review',device)">{{t(device.calibration?'ui.configurar':'discover.inspect')}}</button>
+        <button v-else-if="kind!=='registered' && device.level!=='wired'" :class="{primary:device.calibration}" :disabled="searching" @click="$emit('review',device)">{{t(device.calibration?'ui.configurar':'discover.inspect')}}</button>
       </div>
-    </template>
-    <details v-if="groups.registered.length" class="settings-details discovery-registered">
-      <summary>{{t('discover.registered')}}</summary>
-      <div v-for="device in groups.registered" :key="device.id" class="discover-row card">
-        <DeviceIcon :row="icon(device)" :size="20"/>
-        <div><strong>{{deviceName(device)}}</strong><small v-if="method(device)">{{method(device)}}</small><small>{{status(device)}}</small></div>
-        <button v-if="device.hidden" :disabled="searching" @click="$emit('add',device)">{{t('discover.show')}}</button>
-        <button v-else-if="device.known && snapshot.diagnostic?.sqlite" :disabled="searching"
-          @click="$emit('history',device.id)">{{t('ui.abrir_historial')}}</button>
       </div>
-    </details>
+    </section>
   </section>
 </template>

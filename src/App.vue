@@ -3,10 +3,12 @@ import {t,language,setLanguage} from './i18n.js'
 import {computed,defineAsyncComponent,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke,isTauri} from '@tauri-apps/api/core'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
-import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Plus,Settings2,X} from 'lucide-vue-next'
+import {ArrowLeft,Activity,BatteryLow,BatteryMedium,Palette,Plus,Settings2,X} from 'lucide-vue-next'
 import DevicesView from './DevicesView.vue'
 import WindowBar from './WindowBar.vue'
-import {clone,defaults,levelText} from './model.js'
+import BrandMark from './BrandMark.vue'
+import {discoveryGroups} from './discovery.js'
+import {appName,clone,defaults,levelText} from './model.js'
 import {usePreferences} from './usePreferences.js'
 
 const BatteryHealthView=defineAsyncComponent(()=>import('./BatteryHealthView.vue'))
@@ -18,6 +20,13 @@ const SetupCalibration=defineAsyncComponent(()=>import('./SetupCalibration.vue')
 const native=isTauri()
 const nav=computed(()=>[['devices',t('ui.dispositivos'),BatteryMedium],['discover',t('ui.anadir_dispositivo'),Plus],['health',t('ui.salud_de_bateria'),Activity],['settings',t('ui.ajustes'),Settings2]])
 const page=ref('devices')
+const settingsSection=ref('appearance')
+function openSettings(section='appearance'){
+  settingsSection.value=section
+  page.value='settings'
+}
+const appearance=computed(()=>settings.value.appearance ?? defaults().appearance)
+const pendingDevices=computed(()=>ready.value?discoveryGroups(snapshot.value,settings.value).pending:0)
 const settings=ref(defaults())
 const snapshot=shallowRef({devices:[],known_devices:[],discovery:[],overlay_devices:[],overlay_readable:[],rows:[],screens:[],demo:0,notices:[],searching:false,search_completed:0})
 watch([()=>settings.value.language,()=>snapshot.value.system_language],([preference,system])=>setLanguage(preference,system??navigator.language),{immediate:true,flush:'sync'})
@@ -299,12 +308,20 @@ async function checkDevice(){diagnostic.value=true;await search()}
 </script>
 
 <template>
-  <div class="shell" :inert="closing" :data-theme="profile.theme.mode" :class="{'reduce-motion':settings.reduce_motion}" :data-view="page">
-    <WindowBar @error="report" @minimized="minimized=$event"/>
+  <div class="shell" :inert="closing" :data-theme="profile.theme.mode" :data-palette="appearance.palette"
+    :data-surface="!snapshot.reduce_transparency && appearance.surface==='glass'?'glass':'solid'"
+    :style="{'--glass-strength':(8 + appearance.glass_intensity * .24)+'%'}"
+    :class="{'reduce-motion':settings.reduce_motion,'starting':native && !ready}" :data-view="page">
+    <WindowBar :icon="appearance.icon" @error="report" @minimized="minimized=$event"/>
     <aside class="sidebar">
+      <div class="sidebar-brand"><BrandMark :variant="appearance.icon" :size="22"/><strong>{{appName}}</strong></div>
       <nav :aria-label="t('ui.secciones')">
-        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='settings' && page==='about' || id==='devices' && page==='history')?'page':undefined" @click="id==='health'?openHealth():page=id">
-          <component :is="icon" :size="18"/>{{title}}
+        <button v-for="[id,title,icon] in nav" :key="id" :aria-current="(page===id || id==='settings' && page==='about' || id==='devices' && page==='history')?'page':undefined" @click="id==='health'?openHealth():id==='settings'?openSettings():page=id">
+          <component :is="icon" :size="17"/><span>{{title}}</span>
+          <span v-if="id==='discover' && pendingDevices" class="nav-count" :aria-label="t('redesign.pending',{count:pendingDevices})">{{pendingDevices}}</span>
+        </button>
+        <button class="appearance-shortcut" type="button" :aria-current="page==='settings' && settingsSection==='appearance'?'page':undefined" @click="openSettings()">
+          <Palette :size="17"/><span>{{t('appearance.quick')}}</span>
         </button>
       </nav>
     </aside>
@@ -328,7 +345,11 @@ async function checkDevice(){diagnostic.value=true;await search()}
         <button class="button" @click="action('ack_update')">{{t('about.dismiss')}}</button>
       </div>
       <div v-if="snapshot.updates?.available && page!=='settings' && page!=='about'" class="feedback update-consent" role="status">{{t('updates.available',{version:snapshot.updates.available})}} <button class="button" @click="page='about'">{{t('update.review')}}</button></div>
-      <DevicesView :mics="snapshot.mics" v-if="page==='devices'" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
+      <DevicesView :mics="snapshot.mics" v-if="page==='devices'" :pending="pendingDevices" :linux="snapshot.diagnostic?.platform==='linux'"
+        :can-show-hud="native && (snapshot.hud_capabilities?.floating || snapshot.hud_capabilities?.compact)"
+        :hud-available="Boolean(snapshot.overlay_readable?.length || snapshot.hud_capabilities?.compact)"
+        :hud-open="settings.enabled || snapshot.compact_open"
+        @show-hud="snapshot.hud_capabilities?.floating?settings.enabled=!settings.enabled:action('compact_indicator')" :shown-devices="shownDevices" :settings="settings" :overlay-readable="snapshot.overlay_readable"
         :reading-ages="readingAges" :card-history="cardHistory" :loading-card-history="loadingCardHistory" :searching="searching" :ready="ready"
         :prefs="prefs" :device-option="deviceOption" @refresh="search()" @discover="page='discover'"
         @open-history="openHistory" @open-health="openHealth" @manual-level="changeManual" @battery-mode="changeBatteryMode"/>
@@ -356,7 +377,7 @@ async function checkDevice(){diagnostic.value=true;await search()}
       </template>
 
       <AboutView v-else-if="page==='about'" :native="native" :settings="settings" :snapshot="snapshot" :action="action" @back="page='settings'"/>
-      <SettingsView v-else @about="page='about'" v-model:placement-key="placementKey" v-model:shortcut-draft="shortcutDraft"
+      <SettingsView v-else @about="page='about'" v-model:category="settingsSection" v-model:placement-key="placementKey" v-model:shortcut-draft="shortcutDraft"
         :settings="settings" :profile="profile" :snapshot="snapshot" :selectable-devices="selectableDevices" :ready="ready"
         :native="native" :searching="searching" :flush="save" :reload="sync" :diagnostic="diagnostic" :prefs="prefs" :action="action"
         @check-device="checkDevice" @open-history="openHistory()" @notice="notice=$event"/>

@@ -2,7 +2,7 @@
 import {t} from './i18n.js'
 import {onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
-import {RefreshCw} from 'lucide-vue-next'
+import {Info,RefreshCw} from 'lucide-vue-next'
 import BatteryHealthCard from './BatteryHealthCard.vue'
 import './battery-health.css'
 
@@ -50,13 +50,14 @@ onUnmounted(()=>{request++;clearInterval(timer)})
   <header class="view-heading health-heading">
     <div><h1>{{t('ui.salud_de_bateria')}}</h1><p>{{t('ui.capacidad_de_tu_equipo_y_autonomia_observada_de_tus_perifericos')}}</p></div>
     <button v-if="native" type="button" :aria-label="t('ui.actualizar_salud_de_bateria')" :title="t('ui.actualizar')" :disabled="loading" @click="reload()">
-      <RefreshCw :size="16" aria-hidden="true"/>
+      <RefreshCw :size="16" aria-hidden="true"/>{{t('redesign.recalculate')}}
     </button>
   </header>
   <p v-if="!native" class="feedback">{{t('ui.abre_radar_de_bateria_para_consultar_estas_lecturas')}}</p>
   <p v-else-if="error" class="feedback error" role="alert">{{error}}</p>
   <p v-else-if="!view && loading" class="muted" role="status">{{t('ui.consultando_baterias')}}</p>
   <div v-if="view" :aria-busy="loading">
+    <p v-if="view.peripherals.length" class="health-explainer"><Info :size="17" aria-hidden="true"/>{{t('redesign.health_explainer')}}</p>
     <p v-if="view.incomplete" class="feedback" role="status">{{t('ui.el_sistema_no_pudo_completar_la_lectura_de_todas_las_baterias_internas')}}</p>
     <p v-if="!view.history_available" class="feedback" role="status">{{t('ui.el_historial_de_autonomia_no_esta_disponible')}}</p>
     <p v-else-if="!view.history_enabled && view.peripherals.length" class="feedback" role="status">{{t('ui.activa_el_registro_de_lecturas_en_ajustes_para_recopilar_nuevas_sesiones')}}</p>
@@ -70,7 +71,7 @@ onUnmounted(()=>{request++;clearInterval(timer)})
       </div>
     </section>
     <section v-if="view.peripherals.length" class="health-group" aria-labelledby="health-peripherals">
-      <h2 id="health-peripherals">{{t('ui.perifericos')}}</h2>
+      <h2 id="health-peripherals">{{t('ui.perifericos')}} <small>{{view.peripherals.length}}</small></h2>
       <p class="muted">{{t('health.peripheral_help')}}</p>
       <div class="health-grid">
         <BatteryHealthCard v-for="entry in [...view.peripherals].sort((a,b)=>Number(b.id===device)-Number(a.id===device))"

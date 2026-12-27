@@ -184,6 +184,7 @@ struct Paint {
     size: u8,
     style: u8,
     opacity: u8,
+    glass: bool,
     transparency: bool,
     compact: bool,
 }
@@ -369,6 +370,7 @@ fn paint_for(
         size: layer.size,
         style: layer.style,
         opacity: widget.opacity,
+        glass: widget.glass && !layer.editing && !compact,
         transparency: capabilities.transparency,
         compact,
     }
@@ -486,8 +488,15 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             (h - 2.0).max(1.0),
             11.0 * zoom,
         );
-        rgba(context, BACKGROUND, 1.0);
-        let _ = context.fill();
+        rgba(context, BACKGROUND, if paint.glass { 0.86 } else { 1.0 });
+        if paint.glass {
+            let _ = context.fill_preserve();
+            rgba(context, 0x5c7075, 0.9);
+            context.set_line_width(1.0);
+            let _ = context.stroke();
+        } else {
+            let _ = context.fill();
+        }
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
         context.set_font_size((16.0 * zoom).min(h * 0.56));
         let baseline = y + h * 0.5 + 5.0 * zoom;

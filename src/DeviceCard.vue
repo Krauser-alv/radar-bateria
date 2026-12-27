@@ -1,5 +1,5 @@
 <script setup>
-import {readingSource} from './readingSource.js'
+import {method,readingSource} from './readingSource.js'
 import {t} from './i18n.js'
 import {computed} from 'vue'
 import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
@@ -8,7 +8,7 @@ import DeviceIconPicker from './DeviceIconPicker.vue'
 import {displayName,labels,levelText,tone} from './model.js'
 
 const props=defineProps({
-  micMuted:{type:Boolean,default:null},device:Object,options:Object,readingAge:String,chart:Object,historyUnavailable:String,
+  micMuted:{type:Boolean,default:null},device:Object,options:Object,readingAge:String,lastSeen:String,chart:Object,historyUnavailable:String,
   historyEnabled:Boolean,manualOrder:Boolean,notifyStale:Boolean,canConfigure:Boolean,
   canMoveUp:Boolean,canMoveDown:Boolean,manualReading:Object,
 })
@@ -48,13 +48,15 @@ function duration(minutes){
     <summary class="device-card-summary">
       <span class="card-title">
         <DeviceIconPicker :device="device" :name="name" :model-value="options.icon" @update:model-value="$emit('option','icon',$event)"/>
-        <strong>{{name}}</strong>
+        <span class="device-identity"><strong>{{name}}</strong>
+          <small v-if="method(device) || lastSeen && device.offline">{{method(device)}}<template v-if="lastSeen && device.offline">{{method(device)?' · ':''}}{{t('redesign.last_seen',{date:lastSeen})}}</template></small>
+        </span>
         <span class="device-more" aria-hidden="true"><ChevronDown :size="16"/></span>
       </span>
       <div v-if="!device.offline" class="charge-reading">
         <span class="charge-value" :class="{'text-level':device.level?.percent===undefined}">
           <Zap v-if="device.charging" :size="14"/>{{device.level?.percent===undefined?levelText(device.level):device.level.percent+'%'}}
-          <MicStatus :muted="micMuted"/>
+          <MicStatus :muted="micMuted" :show-unknown="device.source==='logitech_g733'"/>
         </span>
         <small v-if="device.charging">{{t('ui.cargando_2')}}</small>
         <small v-else-if="device.source==='manual'">{{t('ui.lectura_manual')}}</small>
@@ -65,7 +67,10 @@ function duration(minutes){
       <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
         :title="runtime && (runtime.recent?t('ui.estimacion_segun_la_descarga_reciente'):t('ui.estimacion_segun_varios_ciclos_de_descarga'))">
         <Clock3 :size="14" aria-hidden="true"/>
-        <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">{{t('ui.hasta')}} {{runtime.target==='Crítica'?t('ui.nivel_critico'):runtime.target}}</small></div>
+        <div><strong>{{runtimeLabel}}</strong><small v-if="runtime">{{t('ui.hasta')}} {{runtime.target==='Crítica'?t('ui.nivel_critico'):runtime.target}}</small>
+          <small v-else-if="historyEnabled && device.level?.percent>10">{{t('ui.se_necesitan_mas_sesiones_comparables_para_evaluar_la_autonomia')}}</small>
+        </div>
+        <svg v-if="sparkline" class="sparkline runtime-sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" :aria-label="t('ui.tendencia_reciente_de_bateria')"><polyline :points="sparkline"/></svg>
       </div>
     </summary>
     <div class="device-settings">
@@ -83,7 +88,6 @@ function duration(minutes){
         <Activity :size="15" aria-hidden="true"/> {{t('ui.salud_de_bateria')}}
         <ChevronRight class="card-history-arrow" :size="15" aria-hidden="true"/>
       </button>
-      <svg v-if="sparkline" class="sparkline" viewBox="0 0 200 28" preserveAspectRatio="none" role="img" :aria-label="t('ui.tendencia_reciente_de_bateria')"><polyline :points="sparkline"/></svg>
       <template v-if="manualReading">
         <label class="field">{{t('battery.source')}}
           <select :value="manualReading.mode ?? 'fallback'" @change="$emit('battery-mode',$event.target.value)">

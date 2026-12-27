@@ -1,7 +1,7 @@
-name: Radar 1.2.0 — auditoría de Linux
+name: Radar — auditoría de Linux
 on:
   push:
-    branches: [feature/i18n-1.2.0]
+    branches: [feature/i18n-1.2.0, feature/redesign-1.3.0]
     paths:
       - 'src/**'
       - 'src-tauri/**'

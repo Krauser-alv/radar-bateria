@@ -321,6 +321,7 @@ struct Paint {
     extra: usize,
     cols: usize,
     opacity: u8,
+    glass: bool,
     palette: Palette,
     zoom: f64,
     editing: bool,
@@ -334,6 +335,7 @@ impl Paint {
             extra: widget.extra,
             cols: widget.layout.cols,
             opacity: widget.opacity,
+            glass: widget.glass,
             palette: palette(),
             zoom: layer.scale * f64::from(layer.size) / 100.0,
             editing: layer.editing,
@@ -426,7 +428,7 @@ impl Canvas {
         }
     }
 
-    fn finish(&mut self, shapes: &[Shape], alpha: u32) {
+    fn finish(&mut self, shapes: &[Shape], alpha: u32, glass: bool) {
         let stride = self.width as usize;
         let pixels = self.pixels();
         for shape in shapes {
@@ -434,7 +436,12 @@ impl Canvas {
                 for x in shape.bounds.left..shape.bounds.right {
                     let p = &mut pixels[y as usize * stride + x as usize];
                     *p = if shape.contains(x, y) {
-                        premultiply(*p, alpha)
+                        let pixel_alpha = if glass && (*p & 0xffffff) == shape.background {
+                            (alpha * 86 + 50) / 100
+                        } else {
+                            alpha
+                        };
+                        premultiply(*p, pixel_alpha)
                     } else {
                         0
                     };
@@ -621,11 +628,22 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             background: colors.background,
             edge: if paint.editing {
                 colors.accent
+            } else if paint.glass {
+                0x5c7075
             } else {
                 colors.background
             },
         };
-        canvas.fill(shape, if paint.editing { paint.px(2.0) } else { 0 });
+        canvas.fill(
+            shape,
+            if paint.editing {
+                paint.px(2.0)
+            } else if paint.glass {
+                paint.px(1.0)
+            } else {
+                0
+            },
+        );
         shapes.push(shape);
         let text = inset(b, paint.px(10.0));
         let Some(row) = row else {
@@ -721,7 +739,11 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             );
         }
     }
-    canvas.finish(&shapes, (u32::from(paint.opacity) * 255 + 50) / 100);
+    canvas.finish(
+        &shapes,
+        (u32::from(paint.opacity) * 255 + 50) / 100,
+        paint.glass && !paint.editing,
+    );
     for (kind, color, x, y, size) in highlights {
         // The canvas is now premultiplied BGRA. Composite just the glyph over it.
         icon(canvas, kind, color | 0xff000000, x, y, size);
@@ -849,6 +871,7 @@ mod tests {
             extra: 0,
             cols: 1,
             opacity: 100,
+            glass: false,
             palette: palette(),
             zoom: 1.0,
             editing: false,
@@ -921,6 +944,7 @@ mod tests {
                 extra: 0,
                 cols: 1,
                 opacity: 50,
+                glass: false,
                 palette: Palette {
                     background: 0x271433,
                     text: 0xeeeeee,

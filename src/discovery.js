@@ -1,3 +1,17 @@
+export function transportGroup(device){
+  if(device.source==='xinput')return 'xinput'
+  if(['bluetooth','bluetooth_le'].includes(device.connection) || ['ble','bluetooth_windows'].includes(device.source))return 'bluetooth'
+  if(['usb','usb_receiver','wired'].includes(device.connection) || ['hid','linux_hid','windows_hid','calibrated_hid','logitech_g733'].includes(device.source))return 'usb'
+  return 'other'
+}
+
+export function matchesDiscovery(device, filter, query, labels=[]){
+  if(filter!=='all' && transportGroup(device)!==filter)return false
+  const normalize=text=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase()
+  const index=normalize([device.name,device.manufacturer,device.category,device.source,...labels].filter(Boolean).join(' '))
+  return normalize(query.trim()).split(/\s+/).every(word=>index.includes(word))
+}
+
 function hasBattery(level) {
   return (Number.isInteger(level?.percent) && level.percent>=0 && level.percent<=100) ||
     (Number.isInteger(level?.tier) && level.tier>=0 && level.tier<=3)
@@ -47,5 +61,6 @@ export function discoveryGroups(snapshot, settings) {
     registered.push(row)
   }
   const addable=compatible.filter(device=>!device.hidden && !device.tracked)
-  return {compatible,other,registered,addable}
+  const pending=addable.length + other.filter(device=>!device.hidden && !device.tracked && device.level!=='wired').length
+  return {compatible,other,registered,addable,pending}
 }

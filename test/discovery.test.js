@@ -1,11 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {discoveryGroups} from '../src/discovery.js'
+import {discoveryGroups,matchesDiscovery,transportGroup} from '../src/discovery.js'
 
 const row=(id,source,connection,level='unknown',details={})=>({
   id, name:'Periférico del mismo modelo',category:'controller',source,connection,level,...details
 })
 const settings=(tracked=[],devices={})=>({tracked,devices})
+
+test('local discovery filters preserve transport and accept names, aliases and manufacturer',()=>{
+  const device={...row('pad','xinput','usb'),manufacturer:'Microsoft'}
+  assert.equal(transportGroup(device),'xinput')
+  assert.equal(matchesDiscovery(device,'xinput','microsoft periferico'),true)
+  assert.equal(matchesDiscovery(device,'usb','microsoft'),false)
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',['Estudio Águja']),true)
+  assert.equal(matchesDiscovery(device,'all','missing',[]),false)
+})
 
 test('discovery keeps equally named devices, prefers an OS-linked reading and honors existing IDs',()=>{
   const first=row('bt:1','ble','bluetooth',{percent:0})

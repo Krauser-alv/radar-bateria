@@ -255,9 +255,69 @@ impl Profile {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Palette {
+    #[default]
+    Emerald,
+    Blue,
+    Violet,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppIcon {
+    #[default]
+    Bolt,
+    Rings,
+    Sweep,
+    Hex,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface {
+    #[default]
+    Solid,
+    Glass,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Appearance {
+    pub palette: Palette,
+    pub icon: AppIcon,
+    pub surface: Surface,
+    pub glass_intensity: u8,
+    pub hud_glass: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            palette: Palette::Emerald,
+            icon: AppIcon::Bolt,
+            surface: Surface::Solid,
+            glass_intensity: 50,
+            hud_glass: false,
+        }
+    }
+}
+
+impl Appearance {
+    fn legacy() -> Self {
+        Self {
+            palette: Palette::Violet,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default = "Appearance::legacy")]
+    pub appearance: Appearance,
     pub check_updates: bool,
     pub update_prompt_seen: bool,
     pub language: crate::i18n::Preference,
@@ -295,6 +355,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: 4,
+            appearance: Appearance::default(),
             check_updates: true,
             update_prompt_seen: true,
             language: crate::i18n::Preference::default(),
@@ -344,6 +405,7 @@ impl Settings {
     pub fn validate(&self) -> Result<(), String> {
         let entries: BTreeSet<_> = self.profiles.iter().map(|p| p.id.as_str()).collect();
         let valid = self.version == 4
+            && self.appearance.glass_intensity <= 100
             && self.profiles.len() <= 32
             && entries.len() == self.profiles.len()
             && entries.contains("gaming")

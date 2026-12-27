@@ -17,6 +17,7 @@ export const defaultProfile = {
 }
 export function defaults() {
   return {
+    appearance:{palette:'emerald',icon:'bolt',surface:'solid',glass_intensity:50,hud_glass:false},
     version:4, check_updates:true, update_prompt_seen:true, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
     startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false,
     notify_charging:false, notify_charged:false, notify_stale:false, stale_days:7,

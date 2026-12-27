@@ -31,4 +31,6 @@
 .health-advice p { font-size: 12px; }
 .health-advice p + p { margin-top: 5px; }
 .health-settings { margin-top: 10px; }
+.health-progress { width: 100%; min-height: 6px; height: 6px; accent-color: var(--accent); }
+.discharge-chart path { stroke: var(--healthy); fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .health-settings label { display: grid; gap: 4px; margin-top: 8px; }

@@ -13,12 +13,27 @@ const emit=defineEmits(['metadata'])
 const opened=ref(props.initiallyOpen)
 const metadata=computed(()=>props.options ?? props.entry.metadata)
 const trends=computed(()=>props.entry.trends)
+const status=computed(()=>props.entry.stale?t('ui.lectura_antigua'):
+  props.entry.manual?t('ui.lectura_manual'):
+  trends.value?.estimated_total_minutes!=null || trends.value?.ordinal_minutes!=null?t('redesign.estimate_ready'):
+  trends.value?.valid_sessions?t('ui.analizando'):t('redesign.collecting'))
+const chargeLabel=computed(()=>props.entry.charge==='unknown'?t('ui.sin_lectura'):levelText(props.entry.charge))
 const ordinalBand=computed(()=>trends.value?.ordinal_band?.map(tier=>levelText({tier}).toLowerCase()).join(t('ui.a')))
 const chart=computed(()=>{
   const values=trends.value?.chart
   if(!values || values.length<2) return ''
   const max=Math.max(...values)
   return values.map((value,index)=>[3+194*index/(values.length-1),31-27*value/max].join(',')).join(' ')
+})
+const dischargeChart=computed(()=>{
+  const points=trends.value?.recent_charge
+  if(!points || points.length<2)return null
+  const start=points[0][0], span=points.at(-1)[0]-start
+  if(span<=0)return null
+  const ordinate=trends.value.tier?3:100
+  const chartPoints=points.map(([at,level])=>[3+194*(at-start)/span,36-32*level/ordinate])
+  const path=chartPoints.slice(1).reduce((line,[x,y])=>line+(trends.value.tier?' H'+x+' V'+y:' L'+x+','+y),'M'+chartPoints[0].join(','))
+  return {path,first:points[0][1],last:points.at(-1)[1]}
 })
 const number=computed(()=>new Intl.NumberFormat(regionalLocale.value,{maximumFractionDigits:1}))
 const date=computed(()=>new Intl.DateTimeFormat(regionalLocale.value,{dateStyle:'medium'}))
@@ -68,7 +83,8 @@ const powerOptions=computed(()=>({
     <summary>
       <span class="health-card-title">
         <span class="minor-icon"><Laptop v-if="internal" :size="18" aria-hidden="true"/><DeviceIcon v-else :row="entry" :size="18"/></span>
-        <strong>{{name}}</strong>
+        <span class="health-identity"><strong>{{name}}</strong><small v-if="!internal">{{[readingSource(entry),chargeLabel].filter(Boolean).join(' · ')}}</small></span>
+        <span v-if="!internal" class="health-status">{{status}}</span>
         <ChevronDown class="health-chevron" :size="16" aria-hidden="true"/>
       </span>
       <template v-if="internal">
@@ -85,6 +101,8 @@ const powerOptions=computed(()=>({
         <span class="health-caption" v-else-if="ordinalBand">{{t('ui.tramo_de_nivel')}} {{ordinalBand}}</span>
         <span class="health-caption" v-else-if="trends.observed_segment_minutes!=null">{{trends.tier?t('ui.tramo_de_nivel_medio_a_critico'):t('ui.tramo_de_80_a_60')}}</span>
         <span class="health-caption" v-else>{{confidence[trends.confidence]}}</span>
+        <progress v-if="trends.rate_min_sessions && trends.estimated_total_minutes==null" class="health-progress" :value="Math.min(trends.valid_sessions,trends.rate_min_sessions)" :max="trends.rate_min_sessions" :aria-label="t('redesign.progress')"/>
+        <span class="health-session-line"><small>{{trends.rate_min_sessions && trends.estimated_total_minutes==null?t('redesign.session_progress',{count:number.format(trends.valid_sessions),target:number.format(trends.rate_min_sessions)}):t('redesign.sessions',{count:number.format(trends.valid_sessions)})}}</small><small>{{duration(Math.round(trends.observed_seconds/60))}} · {{t('redesign.observed')}}</small></span>
         <span v-if="trends.change_percent!=null" class="health-caption"
           :data-direction="trends.direction">{{direction[trends.direction]}} · {{trends.change_percent>0?'+':''}}{{number.format(trends.change_percent)}} %</span>
       </template>
@@ -100,6 +118,11 @@ const powerOptions=computed(()=>({
         <div v-if="entry.runtime_minutes!=null"><dt>{{t('ui.autonomia_al_ritmo_actual')}}</dt><dd>{{duration(entry.runtime_minutes)}}</dd></div>
       </dl>
       <template v-else>
+        <figure v-if="dischargeChart" class="health-chart discharge-chart">
+          <figcaption>{{t('redesign.recent_discharge')}}</figcaption>
+          <svg viewBox="0 0 200 40" preserveAspectRatio="none" role="img" :aria-label="t('redesign.discharge_range',{from:levelText(trends.tier?{tier:dischargeChart.first}:{percent:dischargeChart.first}),to:levelText(trends.tier?{tier:dischargeChart.last}:{percent:dischargeChart.last})})"><path :d="dischargeChart.path"/></svg>
+        </figure>
+        <p v-else class="health-empty-chart">{{t('redesign.no_chart')}}</p>
         <dl class="health-rows">
           <div><dt>{{entry.manual?t('ui.carga_registrada'):t('ui.carga_actual')}}</dt><dd>{{entry.receiver_waiting?t('discover.receiver'):entry.charge==='unknown'?t('ui.sin_lectura'):levelText(entry.charge)}}{{entry.charging?t('ui.cargando'):''}}</dd></div>
           <div v-if="readingSource(entry)"><dt>{{t('reading.origin')}}</dt><dd>{{readingSource(entry)}}</dd></div>
