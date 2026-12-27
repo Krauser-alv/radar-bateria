@@ -172,3 +172,11 @@
 .search-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .found-device-icon { display: grid; width: 35px; height: 35px; flex: 0 0 35px; place-items: center; border-radius: 8px; background: var(--surface); color: var(--muted); }
 .discover-list .discover-row:last-child { border-bottom: 0; }
+
+.hud-preview { padding: 15px; background: linear-gradient(155deg,var(--surface),var(--panel) 72%); }
+.hud-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hud-preview-heading h3 { margin: 0; font-size: 13px; }
+.hud-preview-stage { display: grid; min-height: 126px; place-items: center; overflow: auto; padding: 10px 0; }
+.hud-preview > p { font-size: 11px; }
+.hud-preview-glass .reading { background: color-mix(in srgb,var(--panel) 84%,transparent); border-color: var(--accent); }
+.watch-interval { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 7px; }

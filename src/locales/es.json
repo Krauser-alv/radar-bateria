@@ -628,5 +628,9 @@
   "redesign.discharge_range": "Descarga observada de {from} a {to}",
   "redesign.battery.good": "Carga adecuada",
   "redesign.battery.low": "Carga baja",
-  "redesign.battery.critical": "Carga crítica"
+  "redesign.battery.critical": "Carga crítica",
+  "redesign.hud_preview": "Vista previa del indicador",
+  "redesign.hud_visibility_hint": "Mantiene el indicador flotante visible sobre la pantalla.",
+  "redesign.hud_opacity_hint": "Controla la transparencia del indicador mientras está en reposo.",
+  "redesign.interval_presets": "Intervalos frecuentes de lectura"
 }

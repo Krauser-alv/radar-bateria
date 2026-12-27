@@ -60,13 +60,14 @@ const demoControl=computed(()=>import.meta.env.DEV ? {
 } : null)
 const micControl=computed(()=>import.meta.env.DEV && props.snapshot.app_review && !props.snapshot.discovery_review
   ? {label:t('redesign.review_mic'),toggle:()=>props.action('review_mic')}:null)
-const previewRows=computed(()=>import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows)
+const previewRows=computed(()=>(import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows).slice(0,4))
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
 
 const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
 const position=computed(()=>props.profile.positions[placementKey.value] ?? props.profile.positions.group ?? defaultPlace)
 const corners=computed(()=>[['near','near',t('ui.superior_izquierda')],['far','near',t('ui.superior_derecha')],['near','far',t('ui.inferior_izquierda')],['far','far',t('ui.inferior_derecha')]])
 const sizeOptions=[80,100,125,150].map(n=>[n,n+' %'])
+const deviceIntervals=[15,30,60].map(seconds=>[seconds,seconds+' s'])
 
 function moveWidget(id,on){
   props.profile.detached=selected(props.profile.detached,id,on)
@@ -128,20 +129,26 @@ function setNumber(object,key,event,min,max){
     <div v-else-if="category==='indicator'" id="section-indicator" class="settings-column" tabindex="-1">
       <h2 class="group-label">{{t('ui.indicador_flotante')}}</h2>
       <template v-if="caps.floating">
+      <section class="card hud-preview" :class="{'hud-preview-glass':settings.appearance.hud_glass && caps.transparency && !snapshot.reduce_transparency}">
+        <div class="hud-preview-heading"><h3>{{t('redesign.hud_preview')}}</h3>
+          <button v-if="demoControl" type="button" @click="demoControl.toggle">{{demoControl.label}}</button>
+        </div>
+        <div class="hud-preview-stage">
+          <Indicator v-if="previewRows.length" :rows="previewRows" :profile="profile" :opacity="caps.transparency?previewOpacity:100"/>
+          <p v-else>{{t('ui.no_hay_dispositivos_anadidos_y_conectados')}}</p>
+        </div>
+        <p>{{demoControl?.description ?? t('ui.usa_el_modo_sin_bordes_al_jugar_indica_un_nivel_estimado')}}</p>
+      </section>
       <section id="setting-hud" class="card settings-card indicator-section" tabindex="-1">
         <p v-if="linux" class="platform-note">{{caps.session === 'x11' ? 'X11' : 'Wayland'}} · {{t('hud.linux_no_shortcut')}}</p>
         <p v-if="linux && !caps.transparency" class="platform-note">{{t('hud.transparency_unavailable')}}</p>
         <p v-if="linux && !caps.click_through" class="platform-note">{{t('hud.click_through_unavailable')}}</p>
-        <SettingRow :title="t('appearance.hud_glass')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':!caps.transparency?'hud.transparency_unavailable':'appearance.hud_glass_hint')">
-          <SwitchControl v-model="settings.appearance.hud_glass" :disabled="!caps.transparency || !!snapshot.reduce_transparency" :label="t('appearance.hud_glass')"/>
-        </SettingRow>
         <div class="section-heading settings-row">
           <span class="minor-icon"><Monitor :size="18"/></span>
-          <div class="settings-label"><strong>{{t('ui.mostrar_dispositivos_conectados')}}</strong><small>{{demoControl?.description ?? t('ui.usa_el_modo_sin_bordes_al_jugar_indica_un_nivel_estimado')}}</small></div>
+          <div class="settings-label"><strong>{{t('ui.mostrar_dispositivos_conectados')}}</strong><small>{{t('redesign.hud_visibility_hint')}}</small></div>
           <SwitchControl v-model="settings.enabled" :label="t('ui.mostrar_dispositivos_conectados')"/>
         </div>
-        <div class="settings-row quick-actions">
-          <button v-if="demoControl" @click="demoControl.toggle">{{demoControl.label}}</button>
+        <div v-if="micControl || caps.drag" class="settings-row quick-actions">
           <button v-if="micControl" @click="micControl.toggle">{{micControl.label}}</button>
           <button v-if="caps.drag" @click="action(snapshot.editing?'stop_edit':'edit')"><Move :size="15"/> {{snapshot.editing?t('ui.terminar_edicion'):t('ui.mover')}}</button>
         </div>
@@ -155,8 +162,11 @@ function setNumber(object,key,event,min,max){
           <Segmented v-model="profile.size" :label="t('ui.tamano')" :options="sizeOptions"/>
         </SettingRow>
         <SettingRow :title="t('ui.solo_mandos')"><SwitchControl v-model="profile.controllers" :label="t('ui.solo_mandos')"/></SettingRow>
-        <SettingRow id="setting-opacity" tabindex="-1" :title="t('ui.opacidad')" :disabled="!caps.transparency">
-          <span class="stepper"><input :aria-label="t('ui.opacidad')" type="number" min="10" max="100" :disabled="!caps.transparency" :value="profile.opacity" @change="setNumber(profile,'opacity',$event,10,100)"/> %</span>
+        <SettingRow id="setting-opacity" tabindex="-1" :title="t('ui.opacidad')" :hint="t('redesign.hud_opacity_hint')" :disabled="!caps.transparency">
+          <label class="surface-range"><input v-model.number="profile.opacity" :aria-label="t('ui.opacidad')" type="range" min="10" max="100" :disabled="!caps.transparency"/><output>{{profile.opacity}} %</output></label>
+        </SettingRow>
+        <SettingRow :title="t('appearance.hud_glass')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':!caps.transparency?'hud.transparency_unavailable':'appearance.hud_glass_hint')">
+          <SwitchControl v-model="settings.appearance.hud_glass" :disabled="!caps.transparency || !!snapshot.reduce_transparency" :label="t('appearance.hud_glass')"/>
         </SettingRow>
         <SettingRow :title="t('ui.opacidad_inteligente')" :hint="t('ui.sube_la_opacidad_al_100_cuando_la_bateria_este_baja')" :disabled="!caps.transparency">
           <SwitchControl v-model="profile.smart" :disabled="!caps.transparency" :label="t('ui.opacidad_inteligente')"/>
@@ -200,7 +210,6 @@ function setNumber(object,key,event,min,max){
             <div v-for="device in selectableDevices" :key="device.id" class="widget-row">
               <span>{{name(device)}}</span><button @click="moveWidget(device.id,!profile.detached.includes(device.id))">{{profile.detached.includes(device.id)?t('ui.agrupar'):t('ui.separar_widget')}}</button>
             </div>
-            <div class="preview" v-if="previewRows.length"><Indicator :rows="previewRows" :profile="profile" :opacity="previewOpacity"/></div>
           </div>
         </details>
       </section>
@@ -249,7 +258,10 @@ function setNumber(object,key,event,min,max){
       <h2 class="group-label">{{t('ui.vigilancia_de_dispositivos')}}</h2>
       <section class="card settings-card">
         <SettingRow :title="t('ui.intervalo_de_actualizacion')" :hint="t('ui.frecuencia_de_lectura_para_bluetooth_usb_y_otros_perifericos')">
-          <span class="stepper"><input :aria-label="t('ui.intervalo_de_actualizacion_de_dispositivos')" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</span>
+          <div class="watch-interval">
+            <Segmented v-model="settings.poll_devices_secs" :label="t('redesign.interval_presets')" :options="deviceIntervals"/>
+            <label class="stepper"><input :aria-label="t('ui.intervalo_de_actualizacion_de_dispositivos')" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</label>
+          </div>
         </SettingRow>
         <SettingRow id="setting-bluetooth" tabindex="-1" :title="t('ui.lecturas_bluetooth')"><SwitchControl v-model="settings.bluetooth" :label="t('ui.lecturas_bluetooth')"/></SettingRow>
         <SettingRow v-if="native" :title="t('ui.bateria_interna_en_dispositivos')" :hint="t('ui.la_bateria_del_equipo_siempre_esta_disponible_en_salud_de_bateria')">
