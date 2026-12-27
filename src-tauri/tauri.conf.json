@@ -61,6 +61,7 @@
         "displayLanguageSelector": true,
         "uninstallerIcon": "icons/icon.ico",
         "installerIcon": "icons/icon.ico",
+        "template": "installer/radar.nsi",
         "installerHooks": "installer/hooks.nsh"
       }
     },

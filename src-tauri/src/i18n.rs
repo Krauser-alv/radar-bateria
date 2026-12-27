@@ -156,10 +156,14 @@ mod tests {
         assert_eq!(previous.poll_secs, 42);
         assert_eq!(previous.devices["known"].alias, "Custom Name");
         let mut current = previous;
-        current.language = Preference::En;
-        let saved = serde_json::to_vec(&current).unwrap();
-        let restored = crate::storage::parse(&saved).unwrap();
-        assert_eq!(restored.language, Preference::En);
-        assert_eq!(restored.devices["known"].alias, "Custom Name");
+        let dir = tempfile::tempdir().unwrap();
+        for language in [Preference::Es, Preference::En, Preference::System] {
+            current.language = language;
+            crate::storage::save(dir.path(), &current).unwrap();
+            let (restored, warning) = crate::storage::load(dir.path());
+            assert!(warning.is_none());
+            assert_eq!(restored.language, language);
+            assert_eq!(restored.devices["known"].alias, "Custom Name");
+        }
     }
 }
