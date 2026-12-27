@@ -41,6 +41,7 @@ function scheduleWindowState(){
 onMounted(async()=>{
   if(!windowHandle) return
   mounted=true
+  document.addEventListener('visibilitychange',scheduleWindowState)
   try {
     for(const subscribe of [windowHandle.onResized,windowHandle.onFocusChanged]){
       const stop=await subscribe.call(windowHandle,scheduleWindowState)
@@ -53,6 +54,7 @@ onMounted(async()=>{
 onUnmounted(()=>{
   mounted=false
   clearTimeout(stateTimer)
+  document.removeEventListener('visibilitychange',scheduleWindowState)
   for(const stop of listeners) stop()
 })
 </script>

@@ -149,7 +149,9 @@ onMounted(async()=>{
         catch(e){report(e)}
       }
       const panel=getCurrentWebviewWindow()
-      for(const [event,listener] of [['volt-exit-request',flushPanelExit],['volt-change',()=>{if(panelVisible.value) void sync().catch(report)}]]){
+      for(const [event,listener] of [['volt-exit-request',flushPanelExit],['volt-change',()=>{
+        if(panelVisible.value || searchPending.value || snapshot.value.searching) void sync().catch(report)
+      }]]){
         const stop=await panel.listen(event,listener)
         if(!mounted){stop();return}
         listeners.push(stop)

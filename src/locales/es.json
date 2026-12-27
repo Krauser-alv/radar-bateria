@@ -580,7 +580,7 @@
   "appearance.solid": "Sólido",
   "appearance.glass": "Cristal",
   "appearance.intensity": "Intensidad de la transparencia",
-  "appearance.effects_off": "El sistema tiene reservada la transparencia para superficies opacas.",
+  "appearance.effects_off": "El sistema tiene activada la reducción de transparencia.",
   "appearance.hud_glass": "Cristal en el indicador",
   "appearance.hud_glass_hint": "Aclara el fondo del indicador y conserva el contraste de las lecturas.",
   "appearance.quick": "Tema e ícono",
