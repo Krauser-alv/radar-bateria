@@ -30,7 +30,8 @@ try {
     $platforms[$platform]=@{signature=$signature;url="https://github.com/Krauser-alv/radar-bateria/releases/download/v$version/$name"}
     Remove-Item -LiteralPath "$file.sig"
   }
-  @{version=$version;platforms=$platforms}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8NoBOM -LiteralPath $manifest
+  $json=@{version=$version;platforms=$platforms}|ConvertTo-Json -Depth 4
+  [IO.File]::WriteAllText($manifest,$json,[Text.UTF8Encoding]::new($false))
 } finally {
   $env:TAURI_SIGNING_PRIVATE_KEY_PATH=$null
   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$null

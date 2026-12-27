@@ -1,6 +1,99 @@
 {
-  "stable": "1.2.1",
+  "stable": "1.2.2",
   "versions": [
+    {
+      "version": "1.2.2",
+      "title": "Radar de Batería 1.2.2 · Actualizaciones y ayuda",
+      "url": "https://github.com/Krauser-alv/radar-bateria/releases/tag/v1.2.2",
+      "date": "2026-12-27T00:19:01Z",
+      "preview": false,
+      "notes": [
+        {
+          "kind": "heading",
+          "text": "Actualizaciones desde Radar"
+        },
+        {
+          "kind": "bullet",
+          "text": "En Ajustes puedes activar los avisos diarios y la descarga automática. Radar verifica la firma y la versión antes de instalar. Tú decides cuándo reiniciar."
+        },
+        {
+          "kind": "bullet",
+          "text": "El panel mantiene visible el aviso y confirma la nueva versión cuando arranca."
+        },
+        {
+          "kind": "bullet",
+          "text": "Acerca de Radar reúne las novedades, la ayuda, los créditos de Battery Hub y los enlaces para enviar comentarios."
+        },
+        {
+          "kind": "heading",
+          "text": "Cómo pasar a la 1.2.2"
+        },
+        {
+          "kind": "bullet",
+          "text": "Si usas una versión anterior, haz un respaldo y cierra Radar. Descarga e instala esta versión una vez con la misma edición. En la portátil, conserva app/Volt-data."
+        },
+        {
+          "kind": "bullet",
+          "text": "La actualización integrada estará disponible para las siguientes versiones firmadas. En Linux, los paquetes DEB y RPM necesitan autorización del sistema mediante pkexec."
+        }
+      ],
+      "assets": [
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "appimage",
+          "file": "Radar-de-Bateria-1.2.2-Linux-x86_64.AppImage",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.AppImage",
+          "bytes": 83597816,
+          "sha256": "07f5f7c37326a6d37f684f1f87ddf741941603fe2dc11b16861e50de0936bcce"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "deb",
+          "file": "Radar-de-Bateria-1.2.2-Linux-x86_64.deb",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.deb",
+          "bytes": 5319226,
+          "sha256": "3ba142173b846ec50640fe6eaba86782ae67a97265d5c61bf9a0d07551d5c658"
+        },
+        {
+          "platform": "linux",
+          "arch": "x86_64",
+          "format": "rpm",
+          "file": "Radar-de-Bateria-1.2.2-Linux-x86_64.rpm",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Linux-x86_64.rpm",
+          "bytes": 5326310,
+          "sha256": "a7454002b4219931773fe89845b4406be7e4ff26d602e08a8c65ff09a54ab66c"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-exe",
+          "file": "Radar-de-Bateria-1.2.2-Windows-x64-Portable.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Portable.exe",
+          "bytes": 8142873,
+          "sha256": "c3eec8f2f5a211c709591249366796da3d204f3c97bd91ff0dc81a4e30ced8cb"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "portable-zip",
+          "file": "Radar-de-Bateria-1.2.2-Windows-x64-Portable.zip",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Portable.zip",
+          "bytes": 8409787,
+          "sha256": "716372ed2b0003282619b5b8c59063ca4d247e86eea505d4cf4e208a5084efa7"
+        },
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "format": "setup",
+          "file": "Radar-de-Bateria-1.2.2-Windows-x64-Setup.exe",
+          "url": "https://github.com/Krauser-alv/radar-bateria/releases/download/v1.2.2/Radar-de-Bateria-1.2.2-Windows-x64-Setup.exe",
+          "bytes": 5316900,
+          "sha256": "4fcfe67e11e59aa6c20800efc2dd47be94ab988027c4c1e0ec0f577f72e66141"
+        }
+      ]
+    },
     {
       "version": "1.2.1",
       "title": "Radar de Batería 1.2.1 · Dispositivos y lecturas",
