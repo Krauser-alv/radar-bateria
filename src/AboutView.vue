@@ -5,7 +5,7 @@ import {ArrowLeft,ArrowUpRight,Bug,Check,ChevronDown,Copy,FolderOpen,Globe,Histo
 import {t,language} from './i18n.js'
 import {appName} from './model.js'
 import {version} from '../package.json'
-import logo from '../src-tauri/icons/icon.ico?url'
+import BrandMark from './BrandMark.vue'
 import UpdateSettings from './UpdateSettings.vue'
 import SettingRow from './SettingRow.vue'
 import SwitchControl from './SwitchControl.vue'
@@ -36,7 +36,7 @@ function open(id){
     <button @click="$emit('back')"><ArrowLeft :size="15"/>{{t('ui.volver')}}</button>
   </header>
   <section class="card settings-card about-brand">
-    <img :src="logo" width="48" height="48" alt=""/>
+    <BrandMark class="about-mark" :variant="settings.appearance?.icon" :size="42"/>
     <div><strong>{{appName}}</strong><p>{{installed}} · {{t('about.channel')}}</p></div>
     <button @click="copyVersion" aria-live="polite"><component :is="copied?Check:Copy" :size="15"/>{{t(copied?'about.copied':'about.copy')}}</button>
   </section>

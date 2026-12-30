@@ -1,11 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {discoveryGroups} from '../src/discovery.js'
+import {discoveryGroups,matchesDiscovery,transportGroup} from '../src/discovery.js'
 
 const row=(id,source,connection,level='unknown',details={})=>({
   id, name:'Periférico del mismo modelo',category:'controller',source,connection,level,...details
 })
 const settings=(tracked=[],devices={})=>({tracked,devices})
+
+test('local discovery filters preserve transport and accept names, aliases and manufacturer',()=>{
+  const device={...row('pad','xinput','usb'),manufacturer:'Microsoft'}
+  assert.equal(transportGroup(device),'xinput')
+  assert.equal(matchesDiscovery(device,'xinput','microsoft periferico'),true)
+  assert.equal(matchesDiscovery(device,'usb','microsoft'),false)
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',['Estudio Águja']),true)
+  assert.equal(matchesDiscovery(device,'all','missing',[]),false)
+})
 
 test('discovery keeps equally named devices, prefers an OS-linked reading and honors existing IDs',()=>{
   const first=row('bt:1','ble','bluetooth',{percent:0})
@@ -94,4 +103,44 @@ test('Linux UPower readings exclude hidden, duplicate HID and internal devices f
   assert.equal(groups.other.length,0)
   prefs.tracked.push(keyboard.id,headset.id)
   assert.deepEqual(discoveryGroups(snapshot,prefs).addable,[])
+})
+
+test('empty query returns all matching devices regardless of filter',()=>{
+  const device=row('pad','xinput','usb')
+  assert.equal(matchesDiscovery(device,'all','',[]),true)
+  assert.equal(matchesDiscovery(device,'all','   ',[]),true)
+  assert.equal(matchesDiscovery(device,'xinput','',[]),true)
+})
+
+test('USB filter matches only USB transport devices',()=>{
+  const usb=row('u1','hid','usb')
+  const bt=row('b1','ble','bluetooth')
+  const xin=row('x1','xinput','wireless')
+  assert.equal(matchesDiscovery(usb,'usb','',[]),true)
+  assert.equal(matchesDiscovery(bt,'usb','',[]),false)
+  assert.equal(matchesDiscovery(xin,'usb','',[]),false)
+})
+
+test('Bluetooth filter matches only Bluetooth transport devices',()=>{
+  const usb=row('u1','hid','usb')
+  const bt=row('b1','ble','bluetooth')
+  const xin=row('x1','xinput','wireless')
+  assert.equal(matchesDiscovery(usb,'bluetooth','',[]),false)
+  assert.equal(matchesDiscovery(bt,'bluetooth','',[]),true)
+  assert.equal(matchesDiscovery(xin,'bluetooth','',[]),false)
+})
+
+test('accent normalization matches query with and without diacritics',()=>{
+  const device={...row('p1','hid','usb'),name:'Estudio Águja'}
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',[]),true)
+  assert.equal(matchesDiscovery(device,'all','Estudio Águja',[]),true)
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',[]),true)
+})
+
+test('hidden devices are preserved in groups and can be shown',()=>{
+  const mouse=row('m1','hid','usb',{percent:50})
+  const snapshot={devices:[mouse],known_devices:[]}
+  const hidden=discoveryGroups(snapshot,settings([mouse.id],{[mouse.id]:{hidden:true}}))
+  assert.ok(hidden.compatible[0].hidden)
+  assert.equal(hidden.compatible[0].id,mouse.id)
 })

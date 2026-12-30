@@ -321,6 +321,8 @@ struct Paint {
     extra: usize,
     cols: usize,
     opacity: u8,
+    smart: bool,
+    glass: bool,
     palette: Palette,
     zoom: f64,
     editing: bool,
@@ -334,6 +336,8 @@ impl Paint {
             extra: widget.extra,
             cols: widget.layout.cols,
             opacity: widget.opacity,
+            smart: widget.smart,
+            glass: widget.glass,
             palette: palette(),
             zoom: layer.scale * f64::from(layer.size) / 100.0,
             editing: layer.editing,
@@ -426,19 +430,70 @@ impl Canvas {
         }
     }
 
-    fn finish(&mut self, shapes: &[Shape], alpha: u32) {
+    fn finish(&mut self, shapes: &[(Shape, bool)], base_alpha: u32, glass: bool) {
         let stride = self.width as usize;
         let pixels = self.pixels();
-        for shape in shapes {
+        for &(shape, boosted) in shapes {
+            let alpha = if boosted { 255 } else { base_alpha };
             for y in shape.bounds.top..shape.bounds.bottom {
                 for x in shape.bounds.left..shape.bounds.right {
                     let p = &mut pixels[y as usize * stride + x as usize];
                     *p = if shape.contains(x, y) {
-                        premultiply(*p, alpha)
+                        let pixel_alpha =
+                            if glass && !boosted && (*p & 0xffffff) == shape.background {
+                                (alpha * 86 + 50) / 100
+                            } else {
+                                alpha
+                            };
+                        premultiply(*p, pixel_alpha)
                     } else {
                         0
                     };
                 }
+            }
+        }
+    }
+
+    fn charge_ring(&mut self, left: i32, top: i32, size: i32, score: u8, color: u32) {
+        if size < 4 {
+            return;
+        }
+        let radius = f64::from(size) / 2.0;
+        let inner = (radius - (radius / 8.0).max(1.0)).powi(2);
+        let outer = radius.powi(2);
+        let stride = self.width as usize;
+        let width = self.width;
+        let height = self.height;
+        let angle = f64::from(score.min(100)) * std::f64::consts::TAU / 100.0;
+        let pixels = self.pixels();
+        for y in top.max(0)..(top + size).min(height) {
+            for x in left.max(0)..(left + size).min(width) {
+                let dx = f64::from(x - left) + 0.5 - radius;
+                let dy = f64::from(y - top) + 0.5 - radius;
+                let distance = dx * dx + dy * dy;
+                if distance >= inner && distance <= outer {
+                    let position = dx.atan2(-dy).rem_euclid(std::f64::consts::TAU);
+                    pixels[y as usize * stride + x as usize] =
+                        if position < angle { color } else { 0x303b49 };
+                }
+            }
+        }
+    }
+
+    fn meter(&mut self, bounds: RECT, score: u8, color: u32, background: u32) {
+        let width = bounds.right - bounds.left;
+        if width <= 0 || bounds.bottom <= bounds.top {
+            return;
+        }
+        let filled = bounds.left + width * i32::from(score.min(100)) / 100;
+        let stride = self.width as usize;
+        let width = self.width;
+        let height = self.height;
+        let pixels = self.pixels();
+        for y in bounds.top.max(0)..bounds.bottom.min(height) {
+            for x in bounds.left.max(0)..bounds.right.min(width) {
+                pixels[y as usize * stride + x as usize] =
+                    if x < filled { color } else { background };
             }
         }
     }
@@ -567,15 +622,7 @@ fn premultiply(rgb: u32, alpha: u32) -> u32 {
 
 fn level_text(level: &Level) -> String {
     match level {
-        Level::Tier(n) => [
-            crate::i18n::tr("ui.critica"),
-            crate::i18n::tr("ui.baja"),
-            crate::i18n::tr("ui.media"),
-            crate::i18n::tr("ui.completa"),
-        ]
-        .get(*n as usize)
-        .unwrap_or(&crate::i18n::tr("ui.sin_lectura"))
-        .to_string(),
+        Level::Tier(n) => crate::hud_runtime::tier_label(*n).into(),
         Level::Percent(n) => format!("{n} %"),
         Level::Wired => crate::i18n::tr("ui.por_cable").into(),
         Level::Unknown => crate::i18n::tr("ui.sin_lectura").into(),
@@ -584,9 +631,11 @@ fn level_text(level: &Level) -> String {
 
 fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
     let colors = paint.palette;
+    let charge = crate::hud_runtime::charge_style(paint.style);
 
     let name = Font::new("Segoe UI", paint.px(16.0), FW_SEMIBOLD)?;
-    let strong = Font::new("Segoe UI", paint.px(16.0), FW_BOLD)?;
+    let strong = Font::new("Segoe UI", paint.px(charge.font), FW_BOLD)?;
+    let small = Font::new("Segoe UI", paint.px(11.0), FW_SEMIBOLD)?;
     let width = canvas.width;
     let height = canvas.height;
     let mut shapes = Vec::new();
@@ -621,13 +670,23 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             background: colors.background,
             edge: if paint.editing {
                 colors.accent
+            } else if paint.glass {
+                0x5c7075
             } else {
-                colors.background
+                0x303b49
             },
         };
-        canvas.fill(shape, if paint.editing { paint.px(2.0) } else { 0 });
-        shapes.push(shape);
-        let text = inset(b, paint.px(10.0));
+        canvas.fill(
+            shape,
+            if paint.editing {
+                paint.px(2.0)
+            } else {
+                paint.px(1.0)
+            },
+        );
+        let boosted = row.is_some_and(|r| r.needs_full_opacity(paint.smart));
+        shapes.push((shape, boosted));
+        let text = inset(b, paint.px(charge.inset));
         let Some(row) = row else {
             canvas.text(
                 &strong,
@@ -638,58 +697,52 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             );
             continue;
         };
-        let icon_size = paint.px(21.0).min((b.bottom - b.top - 4).max(0));
-        let caption = if row.charging {
-            "⚡"
-        } else if row.low {
-            "!"
-        } else {
-            ""
-        };
-        let label = if paint.style == 2 {
-            if row.charging { "⚡" } else { "●" }.into()
-        } else {
-            match row.level {
-                Level::Percent(level) => format!("{caption}{level}%"),
-                Level::Tier(tier) => {
-                    format!("{caption}≈{}%", [5, 35, 65, 100][usize::from(tier.min(3))])
-                }
-                _ => "↕".into(),
-            }
-        };
-        let gap = paint.px(7.0);
+        let icon_size = paint.px(charge.icon).min((b.bottom - b.top - 4).max(0));
+        let label = crate::hud_runtime::charge_label(&row.level, row.charging, row.low);
+        let gap = paint.px(charge.gap);
         let status = canvas.text_width(&strong, &label);
-        let mic_size = paint.px(18.0);
+        let mic_size = paint.px(charge.mic);
         let mic_space = if row.mic_muted.is_some() {
             mic_size + gap
         } else {
             0
         };
         let content = icon_size + gap + status + mic_space;
-        let left = if paint.style == 1 {
+        let left = if paint.style != 2 {
             text.left
         } else {
             ((text.left + text.right - content) / 2).max(text.left)
         };
-        let right = if paint.style == 1 {
+        let right = if paint.style != 2 {
             text.right
         } else {
             (left + content).min(text.right)
         };
+        let title = if paint.style == 1 && b.bottom - b.top >= paint.px(48.0) {
+            RECT {
+                bottom: b.top + paint.px(34.0),
+                ..text
+            }
+        } else {
+            text
+        };
+        let icon_top = (title.top + title.bottom - icon_size) / 2;
+        canvas.charge_ring(left, icon_top, icon_size, row.level.score(), color);
+        let inset_icon = paint.px(5.0).min(icon_size / 4);
         icon(
             canvas,
             &row.icon,
             colors.text,
-            left,
-            (b.top + b.bottom - icon_size) / 2,
-            icon_size,
+            left + inset_icon,
+            icon_top + inset_icon,
+            icon_size - 2 * inset_icon,
         );
         if let Some(muted) = row.mic_muted {
             let kind = if muted { "micOff" } else { "mic" };
             let color = if muted { colors.critical } else { colors.text };
             let x = right - mic_size;
-            let y = (b.top + b.bottom - mic_size) / 2;
-            if row.mic_highlight && paint.opacity < 100 {
+            let y = (title.top + title.bottom - mic_size) / 2;
+            if row.mic_highlight && !boosted && paint.opacity < 100 {
                 highlights.push((kind, color, x, y, mic_size));
             } else {
                 icon(canvas, kind, color, x, y, mic_size);
@@ -702,26 +755,60 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             RECT {
                 left: (right - status).max(left + icon_size),
                 right,
-                ..text
+                ..title
             },
             color,
             DT_RIGHT,
         );
-        if paint.style == 1 {
+        if paint.style != 2 {
             canvas.text(
                 &name,
                 &row.name,
                 RECT {
                     left: left + icon_size + gap,
                     right: right - status - gap,
-                    ..text
+                    ..title
                 },
                 colors.text,
                 DT_LEFT,
             );
         }
+        if paint.style == 1 && b.bottom - b.top >= paint.px(48.0) {
+            let runtime = crate::hud_runtime::label(row.runtime.as_ref(), row.charging);
+            let runtime_width = canvas
+                .text_width(&small, &runtime)
+                .min((text.right - text.left) / 2);
+            let y = b.top + paint.px(42.0);
+            canvas.meter(
+                RECT {
+                    left: left + icon_size + gap,
+                    right: text.right - runtime_width - gap,
+                    top: y,
+                    bottom: y + paint.px(3.0),
+                },
+                row.level.score(),
+                color,
+                0x303b49,
+            );
+            canvas.text(
+                &small,
+                &runtime,
+                RECT {
+                    left: text.right - runtime_width,
+                    right: text.right,
+                    top: b.top + paint.px(34.0),
+                    bottom: b.bottom - paint.px(3.0),
+                },
+                colors.text,
+                DT_RIGHT,
+            );
+        }
     }
-    canvas.finish(&shapes, (u32::from(paint.opacity) * 255 + 50) / 100);
+    canvas.finish(
+        &shapes,
+        (u32::from(paint.opacity) * 255 + 50) / 100,
+        paint.glass && !paint.editing,
+    );
     for (kind, color, x, y, size) in highlights {
         // The canvas is now premultiplied BGRA. Composite just the glyph over it.
         icon(canvas, kind, color | 0xff000000, x, y, size);
@@ -814,6 +901,78 @@ mod tests {
     }
 
     #[test]
+    fn charge_labels_fit_every_style_size_mic_state_and_language() {
+        let canvas = Canvas::new(10, 10).unwrap();
+        let screen = crate::geometry::Screen {
+            id: "s".into(),
+            name: "s".into(),
+            work: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            scale: 1.0,
+            primary: true,
+        };
+        for style in [0u8, 1, 2] {
+            let charge = crate::hud_runtime::charge_style(style);
+            for size in [80u8, 100, 125, 150] {
+                let zoom = f64::from(size) / 100.0;
+                let px = |v: f64| (v * zoom).round().max(1.0) as i32;
+                let font = Font::new("Segoe UI", px(charge.font), FW_BOLD).unwrap();
+                for has_mic in [false, true] {
+                    let profile = crate::domain::Profile {
+                        style,
+                        size,
+                        ..Default::default()
+                    };
+                    let layout = crate::geometry::layout(&screen, &profile, 1, has_mic);
+                    let cell = layout.width as i32;
+                    let height = layout.height as i32;
+                    let gap = px(1.0).min((cell.min(height) - 1) / 2).max(0);
+                    let b_height = height - 2 * gap;
+                    let text_width = cell - 2 * gap - 2 * px(charge.inset);
+                    let icon = px(charge.icon).min((b_height - 4).max(0));
+                    let between = px(charge.gap);
+                    let mic_space = if has_mic { px(charge.mic) + between } else { 0 };
+                    let available = text_width - icon - between - mic_space;
+                    assert!(
+                        available > 0,
+                        "no room for label: style={style} size={size} mic={has_mic}"
+                    );
+                    for tier in 0..=3u8 {
+                        for english in [false, true] {
+                            let key = match tier {
+                                0 => "ui.critica",
+                                1 => "ui.baja",
+                                2 => "ui.media",
+                                _ => "ui.completa",
+                            };
+                            let base = crate::i18n::translate(key, english);
+                            for prefix in ["", "!", "⚡"] {
+                                let label = format!("{prefix}{base}");
+                                let needed = canvas.text_width(&font, &label);
+                                assert!(
+                                    needed <= available,
+                                    "label {label:?} needs {needed}px but only {available}px fit \
+                                     (style={style} size={size} mic={has_mic} english={english})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rounded_cards_leave_transparent_corners() {
         let shape = Shape {
             bounds: RECT {
@@ -842,6 +1001,7 @@ mod tests {
                 level: Level::Percent(78),
                 charging: false,
                 low: false,
+                runtime: None,
                 mic_muted: None,
                 mic_highlight: false,
                 demo: false,
@@ -849,12 +1009,14 @@ mod tests {
             extra: 0,
             cols: 1,
             opacity: 100,
+            smart: false,
+            glass: false,
             palette: palette(),
             zoom: 1.0,
             editing: false,
             style: 1,
         };
-        for (style, width) in [(0, 160), (1, 308), (2, 96)] {
+        for (style, width) in [(0, 266), (1, 308), (2, 138)] {
             paint.style = style;
             let frames = [None, Some(false), Some(true)].map(|state| {
                 paint.rows[0].mic_muted = state;
@@ -893,7 +1055,7 @@ mod tests {
     fn detailed_pills_render_with_transparency() {
         for width in [280, 350] {
             let mut canvas = Canvas::new(width, 80).unwrap();
-            let paint = Paint {
+            let mut paint = Paint {
                 rows: vec![
                     Row {
                         id: "pad".into(),
@@ -902,6 +1064,7 @@ mod tests {
                         level: Level::Tier(0),
                         charging: false,
                         low: true,
+                        runtime: None,
                         mic_muted: None,
                         mic_highlight: false,
                         demo: true,
@@ -913,6 +1076,7 @@ mod tests {
                         level: Level::Percent(53),
                         charging: true,
                         low: false,
+                        runtime: None,
                         mic_muted: Some(true),
                         mic_highlight: false,
                         demo: true,
@@ -921,6 +1085,8 @@ mod tests {
                 extra: 0,
                 cols: 1,
                 opacity: 50,
+                smart: false,
+                glass: false,
                 palette: Palette {
                     background: 0x271433,
                     text: 0xeeeeee,
@@ -951,6 +1117,28 @@ mod tests {
                         .len()
                         > 2
                 );
+            }
+            paint.smart = true;
+            for glass in [false, true] {
+                paint.glass = glass;
+                for (level, charging, expected) in [
+                    (Level::Tier(0), false, 255),
+                    (Level::Tier(1), false, 128),
+                    (Level::Percent(20), false, 255),
+                    (Level::Percent(21), false, 128),
+                    (Level::Percent(5), true, 128),
+                    (Level::Unknown, false, 128),
+                ] {
+                    paint.rows[0].level = level;
+                    paint.rows[0].charging = charging;
+                    render(&mut canvas, &paint).unwrap();
+                    let alphas: Vec<_> = canvas
+                        .pixels()
+                        .chunks_exact(40 * width as usize)
+                        .map(|row| row.iter().map(|p| p >> 24).max().unwrap())
+                        .collect();
+                    assert_eq!(alphas, [expected, 128]);
+                }
             }
         }
     }

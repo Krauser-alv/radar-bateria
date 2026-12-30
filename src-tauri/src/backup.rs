@@ -120,6 +120,7 @@ fn portable_settings(
     // Keep OS registrations and only retain HID bindings already known locally.
     restored.startup = current.startup;
     restored.startup_minimized = current.startup_minimized;
+    restored.software_rendering = current.software_rendering;
     restored.shortcut = current.shortcut.clone();
     restored.shortcut_enabled = current.shortcut_enabled;
     // Consent belongs to the current installation, even when a copy has opted in.
@@ -253,7 +254,508 @@ fn restore_history(window: &WebviewWindow, path: &Path, complete: bool) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Device, Level};
+    use crate::domain::{Device, DeviceOptions, HidCalibration, KnownDevice, Level, Navigation};
+    use crate::i18n::Preference;
+    use std::collections::BTreeSet;
+
+    fn sample_device(
+        id: &str,
+        name: &str,
+        category: &str,
+        source: &str,
+        level: Level,
+        at: u64,
+    ) -> Device {
+        Device {
+            id: id.into(),
+            name: name.into(),
+            category: category.into(),
+            source: source.into(),
+            connection: "wireless".into(),
+            level,
+            charging: false,
+            at,
+        }
+    }
+
+    fn seed_batches(db: &mut History, batches: &[(u64, [Device; 2])]) {
+        for (_, devices) in batches {
+            for device in devices {
+                db.remember_device(&KnownDevice::from(device)).unwrap();
+            }
+        }
+        for (at, devices) in batches {
+            db.record(devices, *at, 0).unwrap();
+        }
+    }
+
+    #[test]
+    fn sqlite_backup_recovers_rail_preferences_when_settings_file_is_absent_or_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin_path = dir.path().join("origin.sqlite3");
+        let backup_path = dir.path().join("preferences-backup.sqlite3");
+        let at = 1_700_000_000;
+        let mut preferences = Settings {
+            navigation: Navigation::Rail,
+            rail_expanded: true,
+            retention: 90,
+            language: Preference::En,
+            ..Settings::default()
+        };
+        preferences.devices.insert(
+            "synthetic:mouse".into(),
+            DeviceOptions {
+                alias: "Ratón de origen".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        preferences.devices.insert(
+            "synthetic:headset".into(),
+            DeviceOptions {
+                alias: "Auriculares de origen".into(),
+                hidden: false,
+                ..DeviceOptions::default()
+            },
+        );
+        preferences.validate().unwrap();
+        let batches = [
+            (
+                at,
+                [
+                    sample_device(
+                        "synthetic:mouse",
+                        "Mouse",
+                        "mouse",
+                        "ble",
+                        Level::Percent(82),
+                        at,
+                    ),
+                    sample_device(
+                        "synthetic:headset",
+                        "Headset",
+                        "headset",
+                        "usb",
+                        Level::Percent(68),
+                        at,
+                    ),
+                ],
+            ),
+            (
+                at + 60,
+                [
+                    sample_device(
+                        "synthetic:mouse",
+                        "Mouse",
+                        "mouse",
+                        "ble",
+                        Level::Percent(79),
+                        at + 60,
+                    ),
+                    sample_device(
+                        "synthetic:headset",
+                        "Headset",
+                        "headset",
+                        "usb",
+                        Level::Percent(64),
+                        at + 60,
+                    ),
+                ],
+            ),
+        ];
+        let source_points = {
+            let mut origin = History::open(&origin_path).unwrap();
+            seed_batches(&mut origin, &batches);
+            origin.save_preferences(&preferences).unwrap();
+            origin.backup_to(&backup_path, &preferences).unwrap();
+            origin.panel_view(None, 0, None).unwrap().points
+        };
+        assert_eq!(source_points.len(), 4);
+        History::validate_backup(&backup_path).unwrap();
+
+        for (case, invalid) in [("missing", None), ("invalid", Some("{not-json"))] {
+            let install = dir.path().join(case);
+            std::fs::create_dir_all(&install).unwrap();
+            if let Some(contents) = invalid {
+                std::fs::write(install.join("settings.json"), contents).unwrap();
+            }
+            let (stored, warning) = crate::storage::load(&install);
+            assert_eq!(warning.is_some(), invalid.is_some());
+            assert_eq!(stored.navigation, Navigation::Dock);
+            assert!(!stored.rail_expanded);
+            if invalid.is_some() {
+                let recoveries = std::fs::read_dir(&install)
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with("settings-recovery-")
+                    })
+                    .count();
+                assert_eq!(recoveries, 1);
+            }
+            let incoming = History::open_reader(&backup_path)
+                .unwrap()
+                .load_preferences()
+                .unwrap()
+                .unwrap();
+            let restored = portable_settings(incoming, &stored, &[]);
+            restored.validate().unwrap();
+            assert_eq!(restored.navigation, Navigation::Rail);
+            assert!(restored.rail_expanded);
+            assert_eq!(restored.devices["synthetic:mouse"].alias, "Ratón de origen");
+            assert!(restored.devices["synthetic:mouse"].hidden);
+            assert_eq!(
+                restored.devices["synthetic:headset"].alias,
+                "Auriculares de origen"
+            );
+            assert!(!restored.devices["synthetic:headset"].hidden);
+
+            let target_path = install.join("history.sqlite3");
+            {
+                let mut target = History::open(&target_path).unwrap();
+                target.restore(&backup_path, Some(&restored)).unwrap();
+            }
+            let reopened = History::open(&target_path).unwrap();
+            let saved = reopened.load_preferences().unwrap().unwrap();
+            saved.validate().unwrap();
+            assert_eq!(saved.navigation, Navigation::Rail);
+            assert!(saved.rail_expanded);
+            assert_eq!(saved.devices["synthetic:mouse"].alias, "Ratón de origen");
+            assert!(saved.devices["synthetic:mouse"].hidden);
+            let view = reopened.panel_view(None, 0, None).unwrap();
+            assert_eq!(view.points, source_points);
+            assert_eq!(view.total_points, 4);
+            assert_eq!(reopened.storage_counts().unwrap().devices, 2);
+        }
+    }
+
+    #[test]
+    fn complete_restore_ports_navigation_while_history_only_keeps_destination_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin_path = dir.path().join("origin.sqlite3");
+        let backup_path = dir.path().join("backup.sqlite3");
+        let history_only_path = dir.path().join("history-only.sqlite3");
+        let complete_path = dir.path().join("complete.sqlite3");
+        let at = 1_700_000_000;
+
+        let mut origin_preferences = Settings {
+            navigation: Navigation::Rail,
+            rail_expanded: true,
+            retention: 180,
+            language: Preference::En,
+            shortcut: "Ctrl+Shift+R".into(),
+            check_updates: true,
+            update_prompt_seen: false,
+            startup: true,
+            startup_minimized: false,
+            ..Settings::default()
+        };
+        origin_preferences.profiles[0].name = "Origen".into();
+        origin_preferences.devices.insert(
+            "origin:mouse".into(),
+            DeviceOptions {
+                alias: "Ratón origen".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        origin_preferences.devices.insert(
+            "origin:headset".into(),
+            DeviceOptions {
+                alias: "Auriculares origen".into(),
+                hidden: false,
+                ..DeviceOptions::default()
+            },
+        );
+        let local_origin = HidCalibration {
+            name: "Calibración local de origen".into(),
+            category: "mouse".into(),
+            usage_page: 0xff00,
+            usage: 0x01,
+            report_id: 1,
+            offset: 2,
+            maximum: 255,
+        };
+        origin_preferences
+            .calibrated_devices
+            .insert("local-cal".into(), local_origin.clone());
+        origin_preferences.calibrated_devices.insert(
+            "foreign-cal".into(),
+            HidCalibration {
+                name: "Calibración ajena".into(),
+                category: "mouse".into(),
+                usage_page: 0xff00,
+                usage: 0x02,
+                report_id: 2,
+                offset: 3,
+                maximum: 255,
+            },
+        );
+        origin_preferences.validate().unwrap();
+
+        let mut target_preferences = Settings {
+            software_rendering: true,
+            navigation: Navigation::Dock,
+            rail_expanded: false,
+            retention: 90,
+            language: Preference::Es,
+            shortcut: "Ctrl+Alt+B".into(),
+            shortcut_enabled: false,
+            check_updates: false,
+            update_prompt_seen: true,
+            startup: false,
+            startup_minimized: true,
+            ..Settings::default()
+        };
+        target_preferences.profiles[0].name = "Destino".into();
+        target_preferences.devices.insert(
+            "target:keyboard".into(),
+            DeviceOptions {
+                alias: "Teclado destino".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        target_preferences.devices.insert(
+            "target:mouse".into(),
+            DeviceOptions {
+                alias: "Ratón destino".into(),
+                hidden: false,
+                ..DeviceOptions::default()
+            },
+        );
+        target_preferences.calibrated_devices.insert(
+            "local-cal".into(),
+            HidCalibration {
+                name: "Calibración local de destino".into(),
+                category: "mouse".into(),
+                usage_page: 0xff00,
+                usage: 0x01,
+                report_id: 1,
+                offset: 4,
+                maximum: 511,
+            },
+        );
+        target_preferences.validate().unwrap();
+
+        let origin_batches = [
+            (
+                at,
+                [
+                    sample_device(
+                        "origin:mouse",
+                        "Ratón origen",
+                        "mouse",
+                        "ble",
+                        Level::Percent(82),
+                        at,
+                    ),
+                    sample_device(
+                        "origin:headset",
+                        "Auriculares origen",
+                        "headset",
+                        "usb",
+                        Level::Percent(68),
+                        at,
+                    ),
+                ],
+            ),
+            (
+                at + 60,
+                [
+                    sample_device(
+                        "origin:mouse",
+                        "Ratón origen",
+                        "mouse",
+                        "ble",
+                        Level::Percent(79),
+                        at + 60,
+                    ),
+                    sample_device(
+                        "origin:headset",
+                        "Auriculares origen",
+                        "headset",
+                        "usb",
+                        Level::Percent(64),
+                        at + 60,
+                    ),
+                ],
+            ),
+        ];
+        let target_batches = [
+            (
+                at - 1_000,
+                [
+                    sample_device(
+                        "target:keyboard",
+                        "Teclado destino",
+                        "keyboard",
+                        "usb",
+                        Level::Percent(95),
+                        at - 1_000,
+                    ),
+                    sample_device(
+                        "target:mouse",
+                        "Ratón destino",
+                        "mouse",
+                        "ble",
+                        Level::Percent(55),
+                        at - 1_000,
+                    ),
+                ],
+            ),
+            (
+                at - 940,
+                [
+                    sample_device(
+                        "target:keyboard",
+                        "Teclado destino",
+                        "keyboard",
+                        "usb",
+                        Level::Percent(93),
+                        at - 940,
+                    ),
+                    sample_device(
+                        "target:mouse",
+                        "Ratón destino",
+                        "mouse",
+                        "ble",
+                        Level::Percent(52),
+                        at - 940,
+                    ),
+                ],
+            ),
+        ];
+        let origin_points = {
+            let mut origin = History::open(&origin_path).unwrap();
+            seed_batches(&mut origin, &origin_batches);
+            origin.save_preferences(&origin_preferences).unwrap();
+            origin.backup_to(&backup_path, &origin_preferences).unwrap();
+            origin.panel_view(None, 0, None).unwrap().points
+        };
+        assert_eq!(origin_points.len(), 4);
+
+        let seed_target = |path: &Path| {
+            let mut db = History::open(path).unwrap();
+            seed_batches(&mut db, &target_batches);
+            db.save_preferences(&target_preferences).unwrap();
+        };
+        seed_target(&history_only_path);
+        seed_target(&complete_path);
+
+        let before_history_only = History::open(&history_only_path)
+            .unwrap()
+            .load_preferences()
+            .unwrap()
+            .unwrap();
+        {
+            let mut db = History::open(&history_only_path).unwrap();
+            let known = db.restore(&backup_path, None).unwrap();
+            let ids: BTreeSet<_> = known.iter().map(|device| device.id.as_str()).collect();
+            assert_eq!(
+                ids,
+                BTreeSet::from([
+                    "origin:headset",
+                    "origin:mouse",
+                    "target:keyboard",
+                    "target:mouse"
+                ])
+            );
+        }
+        let reopened = History::open(&history_only_path).unwrap();
+        let after_history_only = reopened.load_preferences().unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(&after_history_only).unwrap(),
+            serde_json::to_value(&before_history_only).unwrap()
+        );
+        assert_eq!(after_history_only.navigation, Navigation::Dock);
+        assert!(!after_history_only.rail_expanded);
+        assert_eq!(after_history_only.language, Preference::Es);
+        assert_eq!(after_history_only.retention, 90);
+        assert_eq!(
+            after_history_only.devices["target:keyboard"].alias,
+            "Teclado destino"
+        );
+        assert!(after_history_only.devices["target:keyboard"].hidden);
+        assert_eq!(
+            after_history_only.devices["target:mouse"].alias,
+            "Ratón destino"
+        );
+        assert!(!after_history_only.devices["target:mouse"].hidden);
+        assert!(!after_history_only.devices.contains_key("origin:mouse"));
+        let view = reopened.panel_view(None, 0, None).unwrap();
+        assert_eq!(view.points, origin_points);
+        assert_eq!(view.total_points, 4);
+        assert_eq!(reopened.storage_counts().unwrap().devices, 4);
+
+        let incoming = History::open_reader(&backup_path)
+            .unwrap()
+            .load_preferences()
+            .unwrap()
+            .unwrap();
+        assert_eq!(incoming.navigation, Navigation::Rail);
+        assert!(incoming.rail_expanded);
+        let portable = portable_settings(incoming, &target_preferences, &[]);
+        portable.validate().unwrap();
+        assert_eq!(portable.navigation, Navigation::Rail);
+        assert!(portable.rail_expanded);
+        assert_eq!(portable.language, Preference::En);
+        assert_eq!(portable.retention, 180);
+        assert_eq!(portable.shortcut, target_preferences.shortcut);
+        assert_eq!(
+            portable.shortcut_enabled,
+            target_preferences.shortcut_enabled
+        );
+        assert_eq!(portable.startup, target_preferences.startup);
+        assert!(portable.software_rendering);
+        assert_eq!(
+            portable.startup_minimized,
+            target_preferences.startup_minimized
+        );
+        assert_eq!(portable.check_updates, target_preferences.check_updates);
+        assert_eq!(
+            portable.update_prompt_seen,
+            target_preferences.update_prompt_seen
+        );
+        assert_eq!(portable.calibrated_devices.len(), 1);
+        assert_eq!(portable.calibrated_devices["local-cal"], local_origin);
+        assert!(!portable.calibrated_devices.contains_key("foreign-cal"));
+        assert_eq!(portable.devices["origin:mouse"].alias, "Ratón origen");
+        assert!(portable.devices["origin:mouse"].hidden);
+        assert_eq!(
+            portable.devices["origin:headset"].alias,
+            "Auriculares origen"
+        );
+        assert!(!portable.devices["origin:headset"].hidden);
+        assert!(!portable.devices.contains_key("target:keyboard"));
+        {
+            let mut db = History::open(&complete_path).unwrap();
+            let known = db.restore(&backup_path, Some(&portable)).unwrap();
+            let ids: BTreeSet<_> = known.iter().map(|device| device.id.as_str()).collect();
+            assert_eq!(ids, BTreeSet::from(["origin:headset", "origin:mouse"]));
+        }
+        let reopened = History::open(&complete_path).unwrap();
+        let saved = reopened.load_preferences().unwrap().unwrap();
+        saved.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&saved).unwrap(),
+            serde_json::to_value(&portable).unwrap()
+        );
+        assert_eq!(saved.navigation, Navigation::Rail);
+        assert!(saved.rail_expanded);
+        assert_eq!(saved.language, Preference::En);
+        assert_eq!(saved.retention, 180);
+        assert_eq!(saved.devices["origin:mouse"].alias, "Ratón origen");
+        assert!(saved.devices["origin:mouse"].hidden);
+        assert!(!saved.devices.contains_key("target:keyboard"));
+        let view = reopened.panel_view(None, 0, None).unwrap();
+        assert_eq!(view.points, origin_points);
+        assert_eq!(view.total_points, 4);
+        assert_eq!(reopened.storage_counts().unwrap().devices, 2);
+    }
 
     #[test]
     fn restoring_old_history_respects_retention_and_local_consent_after_restart() {

@@ -11,6 +11,7 @@ const MAX_TIER_PLATEAU: u64 = 24 * 3600;
 const MAX_PERCENT_DROP: u8 = 15;
 const MIN_PARTIAL_SECONDS: u64 = 10 * 60;
 const MIN_PARTIAL_POINTS: u8 = 5;
+const MIN_RATE_SESSIONS: usize = 3;
 const RATE_BANDS: [(u8, u8); 2] = [(90, 50), (55, 20)];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -55,6 +56,8 @@ pub struct Summary {
     pub last_full: Option<u64>,
     pub anomaly: bool,
     pub chart: Vec<u64>,
+    pub recent_charge: Vec<(u64, u8)>,
+    pub rate_min_sessions: Option<usize>,
 }
 
 pub struct Reading<'a> {
@@ -103,7 +106,7 @@ impl Samples {
     }
 
     fn typical_rate(&self) -> Option<f64> {
-        if self.recent.len() < 3 {
+        if self.recent.len() < MIN_RATE_SESSIONS {
             return None;
         }
         let recent: Vec<_> = self.recent.iter().rev().take(WINDOW).copied().collect();
@@ -214,6 +217,7 @@ pub struct Analysis {
     reference: Samples,
     ordinal: [Samples; 2],
     rates: [Rate; RATE_BANDS.len()],
+    recent_charge: VecDeque<(u64, u8)>,
 }
 
 impl Analysis {
@@ -284,6 +288,14 @@ impl Analysis {
             self.end_segment();
             return;
         };
+        if self.recent_charge.back() != Some(&(previous.at, previous.level)) {
+            self.recent_charge.clear();
+            self.recent_charge.push_back((previous.at, previous.level));
+        }
+        if self.recent_charge.len() == SPARKLINE {
+            self.recent_charge.pop_front();
+        }
+        self.recent_charge.push_back((row.at, row.level));
         if tier {
             // A partial ordinal span needs both transitions around it. An initial
             // reading in a tier does not tell when the device entered that tier.
@@ -362,6 +374,7 @@ impl Analysis {
         }
         summary.tier = self.tier;
         summary.last_full = self.last_full;
+        summary.recent_charge = self.recent_charge.iter().copied().collect();
         if self.has_data {
             summary.confidence = Confidence::Collecting;
         }
@@ -405,6 +418,7 @@ impl Analysis {
                 || (samples.count >= 3 && self.reference.count < 6)
             {
                 summary.rate_band = Some(band);
+                summary.rate_min_sessions = Some(MIN_RATE_SESSIONS);
                 if let Some(seconds) = samples.typical_rate() {
                     summary.estimated_total_minutes = Some(minutes(seconds));
                     summary.rate_per_hour = Some(360_000.0 / seconds);

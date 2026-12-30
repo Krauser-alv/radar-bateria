@@ -17,8 +17,9 @@ export const defaultProfile = {
 }
 export function defaults() {
   return {
-    version:4, check_updates:true, update_prompt_seen:true, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
-    startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false,
+    appearance:{palette:'titanium',icon:'bolt',hud_glass:false},
+    navigation:'dock', rail_expanded:false, version:4, check_updates:true, update_prompt_seen:true, language:'system', enabled:true, active:'gaming', shortcut:'Ctrl+Alt+B', shortcut_enabled:true, overlay_game:false,
+    startup_minimized:true, compact_cards:false, manual_order:false, device_order:[], reduce_motion:false, software_rendering:true,
     notify_charging:false, notify_charged:false, notify_stale:false, stale_days:7,
     devices:{}, tracked:[], show_internal_batteries:null, manual_devices:{}, calibrated_devices:{}, startup:false, tray_close:true, poll_secs:30, poll_devices_secs:30, bluetooth:true, history:true, retention:0, migrated:false,
     profiles:[clone(defaultProfile)],
@@ -39,6 +40,11 @@ export function displayName(device,options={}) {
   if(options.alias)return options.alias
   const internal=device.category==='internal' && /^Batería interna (\d+)$/.exec(device.name)
   return internal?t('native.internal_battery',{count:internal[1]}):device.name
+}
+// Visual weight for XInput levels, never a measured percentage. Mirrors Level::score.
+const tierScores = [5,35,65,100]
+export function chargeScore(level) {
+  return level?.percent ?? tierScores[level?.tier]
 }
 export function levelText(level) {
   if (typeof level?.percent === 'number') return level.percent+' %'

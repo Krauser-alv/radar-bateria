@@ -1,5 +1,21 @@
 # Cambios / Changelog
 
+## 1.3.0 · Navegación e indicador por dispositivo
+
+Elige un dock flotante o un riel lateral desde Ajustes → Apariencia. Personaliza la paleta y el icono, o usa la búsqueda global para llegar directamente a una opción.
+
+- Consulta el micrófono en la tarjeta del dispositivo y en el indicador. Radar puede leer el botón físico de los Logitech G733 cuando el receptor expone un informe compatible. En Linux se necesita acceso de lectura a hidraw. Si el estado es desconocido, la ausencia del icono no garantiza que el micrófono esté activo.
+- Con opacidad inteligente, solo se resaltan al 100 % los dispositivos en estado crítico que no estén cargando. Los demás mantienen la opacidad elegida.
+- En Windows, el ahorro de memoria del panel está activado de forma predeterminada. Esta opción experimental puede aumentar el uso de CPU en algunos equipos. Si prefieres la aceleración gráfica, desactiva **Ahorro de memoria del panel** en Ajustes → Apariencia, sal de Radar desde la bandeja y vuelve a abrirlo.
+
+### Actualizar desde la 1.2.3
+
+Busca actualizaciones en Ajustes o instala la misma edición con Radar cerrado. La actualización conserva el catálogo, los ajustes y el historial sujeto a tu política de retención. En el ZIP portátil conserva la carpeta `app/Volt-data`. Antes de cambiar de equipo o edición, guarda un respaldo.
+
+## 1.2.3 · Ajustes y actualización
+
+- Actualizaciones y Ayuda se adaptan al ancho de la ventana. Las instalaciones nuevas activan los avisos y la descarga automática. Al actualizar se respetan las preferencias guardadas.
+
 ## 1.2.2 · Actualizaciones y ayuda
 
 - En Ajustes puedes activar los avisos diarios y la descarga automática. Radar verifica la firma y la versión antes de instalar. Tú decides cuándo reiniciar.

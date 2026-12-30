@@ -1,3 +1,25 @@
+export function transportGroup(device){
+  if(device.source==='xinput')return 'xinput'
+  if(['bluetooth','bluetooth_le'].includes(device.connection) || ['ble','bluetooth_windows'].includes(device.source))return 'bluetooth'
+  if(['usb','usb_receiver','wired'].includes(device.connection) || ['hid','linux_hid','windows_hid','calibrated_hid','logitech_g733'].includes(device.source))return 'usb'
+  return 'other'
+}
+
+export function matchesDiscovery(device, filter, query, labels=[]){
+  if(filter!=='all' && transportGroup(device)!==filter)return false
+  const trimmed=(query ?? '').trim()
+  if(!trimmed) return true
+  const normalize=text=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase()
+  const index=normalize([device.name,device.manufacturer,device.category,device.source,...labels].filter(Boolean).join(' '))
+  return normalize(trimmed).split(/\s+/).every(word=>index.includes(word))
+}
+
+// XInput's wired report describes the current power source. It does not establish
+// that the controller lacks a battery when used wirelessly.
+function hasTemporaryWiredPower(device){
+  return device.level==='wired' && device.source==='xinput'
+}
+
 function hasBattery(level) {
   return (Number.isInteger(level?.percent) && level.percent>=0 && level.percent<=100) ||
     (Number.isInteger(level?.tier) && level.tier>=0 && level.tier<=3)
@@ -37,7 +59,7 @@ export function discoveryGroups(snapshot, settings) {
     else if(device.source==='hid' || device.source==='linux_hid') status='manual_only'
     const row={...device,status,hidden,known:known.has(device.id),tracked:tracked(device.id)}
     if(row.tracked && !hidden) registered.push(row)
-    else if(battery || device.level==='wired') compatible.push(row)
+    else if(battery || hasTemporaryWiredPower(device)) compatible.push(row)
     else other.push(row)
   }
   for(const device of known.values()) {
@@ -47,5 +69,6 @@ export function discoveryGroups(snapshot, settings) {
     registered.push(row)
   }
   const addable=compatible.filter(device=>!device.hidden && !device.tracked)
-  return {compatible,other,registered,addable}
+  const pending=addable.length + other.filter(device=>!device.hidden && !device.tracked && device.level!=='wired').length
+  return {compatible,other,registered,addable,pending}
 }

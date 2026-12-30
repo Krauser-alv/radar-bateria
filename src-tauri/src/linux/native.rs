@@ -1,3 +1,11 @@
+pub fn reduces_transparency() -> bool {
+    gtk::Settings::default().is_some_and(|settings| {
+        settings
+            .gtk_theme_name()
+            .is_some_and(|theme| theme.to_ascii_lowercase().contains("highcontrast"))
+    })
+}
+
 use crate::geometry::Screen;
 use gtk::prelude::*;
 use std::{
@@ -15,9 +23,15 @@ pub struct Instance {
     pub signal: Option<UnixDatagram>,
 }
 
-pub fn instance() -> Option<Instance> {
+pub fn instance(redesign_review: bool) -> Option<Instance> {
     let uid = fs::metadata("/proc/self").ok()?.uid();
-    let mode = if tauri::is_dev() { "test" } else { "release" };
+    let mode = if redesign_review {
+        "redesign"
+    } else if tauri::is_dev() {
+        "test"
+    } else {
+        "release"
+    };
     let name = format!("dev.krauser.volt.{uid}.{mode}");
     let address = SocketAddr::from_abstract_name(name.as_bytes()).ok()?;
     match UnixDatagram::bind_addr(&address) {

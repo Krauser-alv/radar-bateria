@@ -69,13 +69,14 @@ pub struct Layout {
 pub fn layout(s: &Screen, p: &Profile, count: usize, has_mic: bool) -> Layout {
     let zoom = f64::from(p.size) / 100.0;
     let width = match p.style {
-        0 => 134.0,
-        2 => 70.0,
+        0 => 240.0,
+        2 => 112.0,
         _ => 282.0,
     };
     let width = if has_mic { width + 26.0 } else { width };
     let cell = s.px(width * zoom).min(s.work.w);
-    let line = s.px(40.0 * zoom).min(s.work.h);
+    let line_height = if p.style == 1 { 56.0 } else { 40.0 };
+    let line = s.px(line_height * zoom).min(s.work.h);
     let max_cols = (s.work.w / cell).max(1) as usize;
     let max_rows = (s.work.h / line).max(1) as usize;
     let count = count.max(1).min(max_cols * max_rows);
@@ -235,6 +236,20 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn widget_styles_reserve_names_percentages_and_detail_rows() {
+        let screen = screen(1.0);
+        let mut profile = Profile::default();
+        profile.style = 0;
+        let compact = layout(&screen, &profile, 1, true);
+        profile.style = 1;
+        let detailed = layout(&screen, &profile, 1, true);
+        profile.style = 2;
+        let minimal = layout(&screen, &profile, 1, true);
+        assert!(detailed.width > compact.width && compact.width > minimal.width);
+        assert!(detailed.height > compact.height && compact.height == minimal.height);
+    }
+
     #[test]
     fn removed_monitor_falls_back_and_returns() {
         let left = screen(1.25);

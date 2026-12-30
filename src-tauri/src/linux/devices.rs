@@ -61,10 +61,7 @@ pub fn paired_bluetooth_ids() -> iter::Empty<String> {
     iter::empty()
 }
 
-pub fn merge(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
-    pads.extend_from_slice(other);
-    pads
-}
+pub use crate::domain::merge_by_id as merge;
 
 pub fn other(at: u64, bluetooth: bool, discovery: bool) -> Result<Scan, ScanError> {
     let mut scan = collect(at, bluetooth, false, discovery);
@@ -322,7 +319,10 @@ fn scan<'a>(
                             if let Some(key) = ["NativePath", "Serial"].iter().find_map(|k| {
                                 crate::microphone::platform::key(props.get(*k)?.str()?)
                             }) {
-                                result.mic_links.insert(device.id.clone(), key);
+                                result.mic_links.insert(
+                                    device.id.clone(),
+                                    crate::headsets::microphone_link(key),
+                                );
                             }
                         }
                         result.devices.push(device);

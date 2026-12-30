@@ -551,7 +551,7 @@ pub fn other(
                     .iter()
                     .any(|d| d.category == "headset" && &d.id == id)
             }) {
-                links.insert(id, key);
+                links.insert(id, crate::microphone::Link::System(key));
             }
         }
     }

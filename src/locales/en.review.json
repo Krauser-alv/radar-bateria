@@ -1,4 +1,5 @@
 {
+  "redesign.review_mic": "Simulate microphone change",
   "discover.review_label": "Review scenario with simulated data",
   "discover.review_mixed": "Sample peripherals and receivers",
   "discover.review_empty": "No new devices",

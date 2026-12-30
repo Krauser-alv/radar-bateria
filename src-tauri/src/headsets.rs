@@ -299,9 +299,9 @@ struct InputReports {
     caps: HIDP_CAPS,
 }
 
-impl InputReports {
-    fn open(path: &str) -> Option<Self> {
-        let handle = Handle::valid(unsafe {
+impl Handle {
+    fn open_read(path: &str) -> Option<Self> {
+        Self::valid(unsafe {
             CreateFileW(
                 wide(path).as_ptr(),
                 GENERIC_READ,
@@ -311,7 +311,13 @@ impl InputReports {
                 FILE_FLAG_OVERLAPPED,
                 null_mut(),
             )
-        })?;
+        })
+    }
+}
+
+impl InputReports {
+    fn open(path: &str) -> Option<Self> {
+        let handle = Handle::open_read(path)?;
         let caps = caps(&handle)?;
         if caps.UsagePage < 0xff00 || !(2..=128).contains(&caps.InputReportByteLength) {
             return None;
@@ -544,6 +550,43 @@ fn read(path: &str) -> Option<Option<(u8, bool)>> {
     })())
 }
 
+// Check the actual telephony collection, not a revision-specific MI/COL number.
+fn phone_handle(path: &str) -> Option<Handle> {
+    let handle = Handle::open_read(path)?;
+    let info = caps(&handle)?;
+    if (info.UsagePage, info.Usage, info.InputReportByteLength) != (0x0b, 1, 2) {
+        return None;
+    }
+    let mut data = PHIDP_PREPARSED_DATA::default();
+    let mut button = HIDP_BUTTON_CAPS::default();
+    let mut count = 1;
+    unsafe {
+        if !HidD_GetPreparsedData(handle.0, &mut data) {
+            return None;
+        }
+        // Telephony / Phone Mute. Require exactly one instance on report 8.
+        let status =
+            HidP_GetSpecificButtonCaps(HidP_Input, 0x0b, 0, 0x2f, &mut button, &mut count, data);
+        HidD_FreePreparsedData(data);
+        (status == HIDP_STATUS_SUCCESS && count == 1 && button.ReportID == 8).then_some(handle)
+    }
+}
+
+pub(crate) fn microphone_muted(path: &str) -> Option<bool> {
+    let handle = phone_handle(path)?;
+    let mut report = [0x08u8, 0];
+    // Read the current telephony state only, never an audio stream or a control write.
+    unsafe { HidD_GetInputReport(handle.0, report.as_mut_ptr().cast(), report.len() as u32) }
+        .then(|| crate::microphone::g733_mute(&report))
+        .flatten()
+}
+
+fn phone_path(paths: &[(String, String)], accepts: impl Fn(&str) -> bool) -> Option<&str> {
+    let mut phones = paths.iter().filter(|(_, path)| accepts(path));
+    let (_, path) = phones.next()?;
+    phones.next().is_none().then_some(path.as_str())
+}
+
 fn receiver_groups(
     paths: impl IntoIterator<Item = String>,
     container: impl Fn(&str) -> Option<String>,
@@ -574,8 +617,17 @@ pub fn scan(at: u64, links: &mut crate::microphone::Links) -> Vec<Device> {
                 value
             });
             let id = primary.unwrap_or(&paths[0].0);
-            if let Some(key) = group.strip_prefix("usb:").filter(|_| battery.is_some()) {
-                links.insert(format!("g733:{id}"), key.to_owned());
+            if battery.is_some() {
+                let endpoint = group.strip_prefix("usb:");
+                // receiver_groups confines the search to this physical USB container.
+                let phone = phone_path(&paths, |path| phone_handle(path).is_some());
+                links.insert(
+                    format!("g733:{id}"),
+                    crate::microphone::Link::G733 {
+                        endpoint: endpoint.map(str::to_owned),
+                        phone: phone.map(str::to_owned),
+                    },
+                );
             }
             let (level, charging) = battery.map_or((Level::Unknown, false), |(level, charging)| {
                 (Level::Percent(level), charging)
@@ -616,6 +668,24 @@ fn receiver_id(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn phone_is_unique_and_belongs_to_the_battery_receiver() {
+        for pid in ["0AB5", "0AFE", "0B1F"] {
+            let path = format!(r"\?hid#VID_046D&PID_{pid}&MI_04&COL05#7&receiver&0&0001#{{hid}}");
+            let other = path.replace("receiver", "other");
+            let battery = path.replace("COL05", "COL03");
+            let groups = receiver_groups([other, path.clone(), battery], |_| None);
+            assert_eq!(groups.len(), 2);
+            let group = groups.values().find(|g| g.len() == 2).unwrap();
+            assert_eq!(
+                phone_path(group, |p| p.contains("COL05")),
+                Some(path.as_str())
+            );
+            assert_eq!(phone_path(group, |_| true), None);
+            assert_eq!(phone_path(group, |_| false), None);
+        }
+    }
+
     #[test]
     fn g733_groups_collections_by_receiver_and_excludes_other_devices() {
         let audio = r"\\?\hid#vid_046d&pid_0ab5&mi_03&col01#7&receiver&0&0000#{hid}";

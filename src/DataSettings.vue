@@ -104,7 +104,7 @@ function cancelRetention(){
       <p v-if="settings.retention>0" class="muted">{{t('data.old_limit')}}</p>
       <div class="actions">
         <button v-if="settings.retention!==0" :disabled="busy" @click="reviewRetention(0)">{{t('data.keep')}}</button>
-        <label class="field">{{t('ui.retencion_dias')}}<input v-model.number="draft" type="number" min="7" max="730" :disabled="busy" /></label>
+        <label class="field">{{t('ui.retencion_dias')}}<input v-model.number="draft" type="number" min="7" max="730" :disabled="busy" :aria-valuetext="draft+' '+t('ui.dias')" /></label>
         <button :disabled="busy || !Number.isInteger(draft) || draft<7 || draft>730 || draft===settings.retention" @click="reviewRetention(draft)">{{t('data.apply_limit')}}</button>
       </div>
       <button @click="$emit('open-history')">{{t('ui.abrir_historial')}}</button>

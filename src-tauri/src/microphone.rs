@@ -1,7 +1,25 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
 // Transient hardware links only. Never persist endpoint IDs or use display names.
-pub type Links = BTreeMap<String, String>;
+#[derive(Clone)]
+pub enum Link {
+    System(String),
+    G733 {
+        endpoint: Option<String>,
+        phone: Option<String>,
+    },
+}
+
+impl Link {
+    fn endpoint(&self) -> Option<&str> {
+        match self {
+            Self::System(key) => Some(key),
+            Self::G733 { endpoint, .. } => endpoint.as_deref(),
+        }
+    }
+}
+
+pub type Links = BTreeMap<String, Link>;
 static LINKS: Mutex<Links> = Mutex::new(BTreeMap::new());
 pub fn replace(links: Links) {
     *LINKS.lock().unwrap() = links;
@@ -21,13 +39,64 @@ pub fn sample(needed: impl FnOnce(&Links) -> bool) -> States {
 fn matched(links: &Links, inputs: &[(String, bool)]) -> States {
     links
         .iter()
-        .filter_map(|(id, key)| {
-            let mut matching = inputs.iter().filter(|(k, _)| k == key);
-            let (_, muted) = matching.next()?;
-            (matching.next().is_none() && links.values().filter(|k| *k == key).count() == 1)
-                .then(|| (id.clone(), *muted))
+        .filter_map(|(id, link)| {
+            let system = link.endpoint().and_then(|key| {
+                let mut matching = inputs.iter().filter(|(k, _)| k == key);
+                let (_, muted) = matching.next()?;
+                (matching.next().is_none()
+                    && links.values().filter(|l| l.endpoint() == Some(key)).count() == 1)
+                    .then_some(*muted)
+            });
+            let muted = match link {
+                Link::System(_) => system,
+                Link::G733 { phone, .. } => {
+                    let hardware = phone.as_deref().and_then(crate::headsets::microphone_muted);
+                    effective_mute(hardware, system)
+                }
+            };
+            muted.map(|value| (id.clone(), value))
         })
         .collect()
+}
+
+// GET_REPORT snapshots only. An interrupt such as 08 00 is not an absolute mute state.
+pub(crate) fn g733_mute(report: &[u8]) -> Option<bool> {
+    match report {
+        [0x08, 0x10] => Some(false),
+        [0x08, 0x11] => Some(true),
+        _ => None,
+    }
+}
+
+#[test]
+fn mute_is_an_absolute_snapshot_not_a_button_toggle() {
+    assert_eq!(g733_mute(&[8, 0x11]), Some(true));
+    assert_eq!(g733_mute(&[8, 0x11]), Some(true));
+    assert_eq!(g733_mute(&[8, 0x10]), Some(false));
+    for invalid in [&[8, 0][..], &[8, 0x12], &[9, 0x11], &[8], &[]] {
+        assert_eq!(g733_mute(invalid), None);
+    }
+}
+
+// Either mute blocks capture. The system reporting "open" alone cannot confirm
+// that a G733 is unmuted if its USB snapshot is missing.
+fn effective_mute(hardware: Option<bool>, system: Option<bool>) -> Option<bool> {
+    if system == Some(true) {
+        Some(true)
+    } else {
+        hardware
+    }
+}
+
+#[test]
+fn hardware_mute_and_system_mute_are_independent() {
+    assert_eq!(effective_mute(Some(true), Some(false)), Some(true));
+    assert_eq!(effective_mute(Some(false), Some(false)), Some(false));
+    assert_eq!(effective_mute(Some(false), Some(true)), Some(true));
+    assert_eq!(effective_mute(Some(true), None), Some(true));
+    assert_eq!(effective_mute(None, Some(false)), None);
+    assert_eq!(effective_mute(None, Some(true)), Some(true));
+    assert_eq!(effective_mute(None, None), None);
 }
 
 #[cfg(windows)]
@@ -55,7 +124,9 @@ mod platform {
             links.len(),
             found
                 .iter()
-                .filter(|(id, _)| links.values().any(|key| key == id))
+                .filter(|(id, _)| links
+                    .values()
+                    .any(|link| link.endpoint() == Some(id.as_str())))
                 .count()
         );
     }
@@ -183,14 +254,17 @@ pub mod platform {
 
 #[test]
 fn requires_one_exact_input_for_both_states() {
-    let links = Links::from([("h".into(), "usb".into())]);
+    let links = Links::from([("h".into(), Link::System("usb".into()))]);
     for state in [false, true] {
         assert_eq!(
             matched(&links, &[("usb".into(), state)]).get("h"),
             Some(&state)
         );
     }
-    let duplicate = Links::from([("a".into(), "usb".into()), ("b".into(), "usb".into())]);
+    let duplicate = Links::from([
+        ("a".into(), Link::System("usb".into())),
+        ("b".into(), Link::System("usb".into())),
+    ]);
     assert!(matched(&duplicate, &[("usb".into(), true)]).is_empty());
     for cases in [
         vec![],

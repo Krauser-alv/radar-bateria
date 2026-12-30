@@ -184,6 +184,8 @@ struct Paint {
     size: u8,
     style: u8,
     opacity: u8,
+    smart: bool,
+    glass: bool,
     transparency: bool,
     compact: bool,
 }
@@ -369,6 +371,8 @@ fn paint_for(
         size: layer.size,
         style: layer.style,
         opacity: widget.opacity,
+        smart: widget.smart,
+        glass: widget.glass && !layer.editing && !compact,
         transparency: capabilities.transparency,
         compact,
     }
@@ -410,26 +414,6 @@ fn icon(context: &cairo::Context, kind: &str, color: u32, x: f64, y: f64, size: 
     });
 }
 
-fn label(row: &Row, style: u8) -> String {
-    if style == 2 {
-        return if row.charging { "⚡" } else { "●" }.into();
-    }
-    let prefix = if row.charging {
-        "⚡"
-    } else if row.low {
-        "!"
-    } else {
-        ""
-    };
-    match row.level {
-        crate::domain::Level::Percent(n) => format!("{prefix}{n}%"),
-        crate::domain::Level::Tier(n) => {
-            format!("{prefix}≈{}%", [5, 35, 65, 100][usize::from(n.min(3))])
-        }
-        _ => "↕".into(),
-    }
-}
-
 fn width(context: &cairo::Context, text: &str) -> f64 {
     context
         .text_extents(text)
@@ -449,6 +433,59 @@ fn text(context: &cairo::Context, value: &str, x: f64, y: f64, max: f64) {
     let _ = context.show_text(&fitted);
 }
 
+#[test]
+fn only_critical_cells_become_opaque() {
+    use crate::domain::Level;
+    let row = |level, charging| Row {
+        id: "test".into(),
+        name: "Test".into(),
+        icon: "headset".into(),
+        level,
+        charging,
+        low: true,
+        runtime: None,
+        mic_muted: None,
+        mic_highlight: false,
+        demo: true,
+    };
+    let mut paint = Paint {
+        rows: vec![
+            row(Level::Percent(20), false),
+            row(Level::Percent(21), false),
+            row(Level::Percent(10), true),
+            row(Level::Tier(0), false),
+            row(Level::Tier(1), false),
+        ],
+        extra: 2,
+        cols: 2,
+        size: 100,
+        style: 0,
+        opacity: 40,
+        smart: true,
+        glass: false,
+        transparency: true,
+        compact: false,
+    };
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 400, 150).unwrap();
+    for smart in [true, false] {
+        paint.smart = smart;
+        render(&cairo::Context::new(&surface).unwrap(), &paint, 400, 150);
+        let pixels = surface.data().unwrap();
+        for (i, critical) in [true, false, false, true, false, false]
+            .into_iter()
+            .enumerate()
+        {
+            let offset = ((i / 2 * 50 + 25) * 400 + (i % 2 * 200 + 5)) * 4;
+            let argb = u32::from_ne_bytes(pixels[offset..offset + 4].try_into().unwrap());
+            assert_eq!(
+                argb >> 24,
+                if critical && smart { 255 } else { 102 },
+                "cell {i}"
+            );
+        }
+    }
+}
+
 fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32) {
     if width_px <= 0 || height_px <= 0 {
         return;
@@ -466,6 +503,7 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
     let w = f64::from(width_px) / paint.cols.max(1) as f64;
     let h = f64::from(height_px) / rows as f64;
     let zoom = f64::from(paint.size) / 100.0;
+    let charge = crate::hud_runtime::charge_style(paint.style);
     let alpha = if paint.transparency {
         f64::from(paint.opacity) / 100.0
     } else {
@@ -475,9 +513,17 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
     // match the native Windows version.
     context.push_group();
     let mut highlights = Vec::new();
+    let mut opaque = Vec::new();
     for index in 0..cells {
         let x = (index % paint.cols.max(1)) as f64 * w;
         let y = (index / paint.cols.max(1)) as f64 * h;
+        let boosted = paint
+            .rows
+            .get(index)
+            .is_some_and(|r| r.needs_full_opacity(paint.smart));
+        if boosted && alpha < 1.0 {
+            opaque.push((x, y));
+        }
         rounded(
             context,
             x + 1.0,
@@ -486,12 +532,40 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             (h - 2.0).max(1.0),
             11.0 * zoom,
         );
-        rgba(context, BACKGROUND, 1.0);
-        let _ = context.fill();
+        rgba(
+            context,
+            BACKGROUND,
+            if paint.glass && !boosted { 0.86 } else { 1.0 },
+        );
+        if paint.glass {
+            let _ = context.fill_preserve();
+            rgba(context, 0x5c7075, 0.9);
+            context.set_line_width(1.0);
+            let _ = context.stroke();
+        } else {
+            let _ = context.fill();
+        }
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size((16.0 * zoom).min(h * 0.56));
-        let baseline = y + h * 0.5 + 5.0 * zoom;
-        let inset = 10.0 * zoom;
+        let label_font = if paint.style == 2 {
+            charge.font * zoom
+        } else {
+            16.0 * zoom
+        }
+        .min(h * 0.56);
+        context.set_font_size(label_font);
+        let detailed = paint.style == 1 && h >= 48.0 * zoom;
+        let center = if detailed {
+            y + 20.0 * zoom
+        } else {
+            y + h * 0.5
+        };
+        let baseline = center
+            + if paint.style == 2 {
+                label_font * 0.3125
+            } else {
+                5.0 * zoom
+            };
+        let inset = charge.inset * zoom;
         let Some(row) = paint.rows.get(index) else {
             let content = if paint.extra > 0 {
                 format!("+{}", paint.extra)
@@ -508,46 +582,26 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             );
             continue;
         };
-        let value = label(row, paint.style);
+        let value = crate::hud_runtime::charge_label(&row.level, row.charging, row.low);
         let status = width(context, &value);
-        let icon_size = (21.0 * zoom).min(h - 4.0);
-        let gap = 7.0 * zoom;
-        let mic_size = 18.0 * zoom;
+        let icon_size = (charge.icon * zoom).min(h - 4.0);
+        let gap = charge.gap * zoom;
+        let mic_size = charge.mic * zoom;
         let mic_space = if row.mic_muted.is_some() {
             mic_size + gap
         } else {
             0.0
         };
-        let left = if paint.style == 1 {
+        let left = if paint.style != 2 {
             x + inset
         } else {
             x + ((w - icon_size - gap - status - mic_space) / 2.0).max(inset)
         };
-        let right = if paint.style == 1 {
+        let right = if paint.style != 2 {
             x + w - inset
         } else {
             (left + icon_size + gap + status + mic_space).min(x + w - inset)
         };
-        icon(
-            context,
-            &row.icon,
-            TEXT,
-            left,
-            y + (h - icon_size) / 2.0,
-            icon_size,
-        );
-        if let Some(muted) = row.mic_muted {
-            let kind = if muted { "micOff" } else { "mic" };
-            let color = if muted { CRITICAL } else { TEXT };
-            let x = right - mic_size;
-            let y = y + (h - mic_size) / 2.0;
-            if row.mic_highlight && alpha < 1.0 {
-                highlights.push((kind, color, x, y, mic_size));
-            } else {
-                icon(context, kind, color, x, y, mic_size);
-            }
-        }
-        let right = right - mic_space;
         let color = if row.level.score() <= 20 {
             CRITICAL
         } else if row.level.score() <= 40 {
@@ -555,9 +609,53 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
         } else {
             GOOD
         };
+        let radius = (icon_size / 2.0 - zoom).max(0.0);
+        let start = -std::f64::consts::FRAC_PI_2;
+        context.set_line_width((2.0 * zoom).max(1.0));
+        rgba(context, 0x303b49, 1.0);
+        context.arc(
+            left + icon_size / 2.0,
+            center,
+            radius,
+            start,
+            start + std::f64::consts::TAU,
+        );
+        let _ = context.stroke();
+        if row.level.score() > 0 {
+            rgba(context, color, 1.0);
+            context.arc(
+                left + icon_size / 2.0,
+                center,
+                radius,
+                start,
+                start + std::f64::consts::TAU * f64::from(row.level.score().min(100)) / 100.0,
+            );
+            let _ = context.stroke();
+        }
+        let inset_icon = (5.0 * zoom).min(icon_size / 4.0);
+        icon(
+            context,
+            &row.icon,
+            TEXT,
+            left + inset_icon,
+            center - icon_size / 2.0 + inset_icon,
+            icon_size - 2.0 * inset_icon,
+        );
+        if let Some(muted) = row.mic_muted {
+            let kind = if muted { "micOff" } else { "mic" };
+            let color = if muted { CRITICAL } else { TEXT };
+            let x = right - mic_size;
+            let y = center - mic_size / 2.0;
+            if row.mic_highlight && !boosted && alpha < 1.0 {
+                highlights.push((kind, color, x, y, mic_size));
+            } else {
+                icon(context, kind, color, x, y, mic_size);
+            }
+        }
+        let right = right - mic_space;
         rgba(context, color, 1.0);
         text(context, &value, right - status, baseline, status + 1.0);
-        if paint.style == 1 {
+        if paint.style != 2 {
             rgba(context, TEXT, 1.0);
             text(
                 context,
@@ -567,9 +665,57 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
                 right - status - left - icon_size - 2.0 * gap,
             );
         }
+        if detailed {
+            let runtime = crate::hud_runtime::label(row.runtime.as_ref(), row.charging);
+            context.set_font_size(11.0 * zoom);
+            let runtime_width = width(context, &runtime).min((w - 2.0 * inset) / 2.0);
+            let bar_left = left + icon_size + gap;
+            let bar_width = (x + w - inset - runtime_width - gap - bar_left).max(0.0);
+            rgba(context, 0x303b49, 1.0);
+            context.rectangle(bar_left, y + 42.0 * zoom, bar_width, 3.0 * zoom);
+            let _ = context.fill();
+            rgba(context, color, 1.0);
+            context.rectangle(
+                bar_left,
+                y + 42.0 * zoom,
+                bar_width * f64::from(row.level.score().min(100)) / 100.0,
+                3.0 * zoom,
+            );
+            let _ = context.fill();
+            rgba(context, TEXT, 1.0);
+            text(
+                context,
+                &runtime,
+                x + w - inset - runtime_width,
+                y + 47.0 * zoom,
+                runtime_width,
+            );
+        }
     }
     if context.pop_group_to_source().is_ok() {
-        let _ = context.paint_with_alpha(alpha);
+        if opaque.is_empty() {
+            let _ = context.paint_with_alpha(alpha);
+        } else {
+            // Reuse the same surface. Clip to whole cells, including multi-column layouts.
+            for full in [true, false] {
+                let _ = context.save();
+                context.set_fill_rule(cairo::FillRule::EvenOdd);
+                if !full {
+                    context.rectangle(0.0, 0.0, f64::from(width_px), f64::from(height_px));
+                }
+                for &(x, y) in &opaque {
+                    context.rectangle(
+                        x.round(),
+                        y.round(),
+                        (x + w).round() - x.round(),
+                        (y + h).round() - y.round(),
+                    );
+                }
+                context.clip();
+                let _ = context.paint_with_alpha(if full { 1.0 } else { alpha });
+                let _ = context.restore();
+            }
+        }
         for (kind, color, x, y, size) in highlights {
             icon(context, kind, color, x, y, size);
         }

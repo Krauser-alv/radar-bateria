@@ -6,7 +6,7 @@ const START: u64 = 10_000;
 const HEADSET: &str = "test:headset";
 const MOUSE: &str = "test:mouse";
 
-fn model() -> Model {
+pub(super) fn model() -> Model {
     let bounds = Rect {
         x: 0,
         y: 0,
@@ -39,6 +39,9 @@ fn model() -> Model {
             drag: true,
             ..HudCapabilities::default()
         },
+        reduce_transparency: false,
+        native_brand: (domain::Palette::Titanium, domain::AppIcon::Bolt),
+        hud_runtime: BTreeMap::new(),
         compact_open: false,
         pads: Vec::new(),
         other: Vec::new(),
@@ -80,7 +83,7 @@ fn model() -> Model {
     }
 }
 
-fn reading(id: &str, level: Level, at: u64) -> Device {
+pub(super) fn reading(id: &str, level: Level, at: u64) -> Device {
     Device {
         id: id.into(),
         name: id.into(),
@@ -210,6 +213,42 @@ fn microphone_reaches_the_hud_without_a_panel_or_a_new_battery_reading() {
             assert_eq!(row.level, Level::Percent(78));
         }
     }
+}
+
+#[test]
+fn panel_mic_state_shares_the_model_without_the_indicator() {
+    let mut m = model();
+    m.settings.enabled = false;
+    apply(
+        &mut m,
+        vec![
+            reading(HEADSET, Level::Percent(78), START),
+            reading(MOUSE, Level::Percent(90), START),
+        ],
+        START,
+    );
+    let start = Instant::now();
+    m.update_mics(BTreeMap::from([(HEADSET.to_owned(), false)]), start);
+    m.update_mics(
+        BTreeMap::from([(HEADSET.to_owned(), true)]),
+        start + Duration::from_millis(10),
+    );
+    let rows = m.rows_at(0, START);
+    let headset = rows.iter().find(|r| r.id == HEADSET).unwrap();
+    assert_eq!(headset.mic_muted, Some(true));
+    assert!(headset.mic_highlight);
+    assert_eq!(
+        rows.iter().find(|r| r.id == MOUSE).map(|r| r.mic_muted),
+        Some(None)
+    );
+    let rows = m.rows_at(0, START + 30);
+    assert_eq!(
+        rows.iter().find(|r| r.id == HEADSET).unwrap().mic_muted,
+        Some(true)
+    );
+    assert!(m.expire_mics(start + Duration::from_secs(3)));
+    let rows = m.rows_at(0, START + 30);
+    assert!(!rows.iter().find(|r| r.id == HEADSET).unwrap().mic_highlight);
 }
 
 #[test]
@@ -515,4 +554,84 @@ fn discovery_waits_for_both_sources_and_coalesces_duplicate_searches() {
     model.search_input_completed = model.search_requested;
     assert!(!model.is_searching());
     assert!(model.queue_search(true));
+}
+
+#[test]
+fn stable_ids_keep_the_first_reading_in_order_even_when_names_match() {
+    let first = reading(HEADSET, Level::Percent(80), START);
+    let mut second = reading("test:second", Level::Percent(90), START);
+    second.name = first.name.clone();
+    let third = reading(MOUSE, Level::Percent(50), START);
+    let duplicate = reading(HEADSET, Level::Percent(10), START + 1);
+    let pads = vec![first.clone(), second.clone(), duplicate.clone()];
+    let other = [duplicate, third.clone(), third.clone()];
+    let merged = domain::merge_by_id(pads, &other);
+    assert_eq!(merged, vec![first, second, third]);
+}
+
+#[test]
+fn regression_apply_readings_reuses_list_no_duplicate_notices() {
+    let mut m = model();
+    m.settings.profiles[0].threshold = 20;
+    m.settings.enabled = false;
+    m.hud_capabilities.floating = false;
+    m.settings.history = false;
+
+    let low = |at| reading(MOUSE, Level::Percent(15), at);
+    apply(&mut m, vec![low(START)], START);
+    assert!(m.low_battery_alert.is_some());
+    assert_eq!(m.notices.len(), 1);
+    let notices = m.notices.clone();
+    apply(&mut m, vec![low(START + 30)], START + 30);
+    assert_eq!(m.notices, notices);
+
+    apply(&mut m, vec![], START + 60);
+    assert!(m.low.is_empty());
+    assert!(m.last_charge.is_empty());
+
+    let recovered = reading(MOUSE, Level::Percent(80), START + 90);
+    let known = domain::KnownDevice::from(&recovered);
+    apply(&mut m, vec![recovered], START + 90);
+    assert_eq!(m.known_devices.get(MOUSE), Some(&known));
+    assert!(m.low.is_empty());
+    assert!(m
+        .history
+        .as_ref()
+        .unwrap()
+        .latest_devices()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn preferences_refresh_preserves_low_charge_and_notices() {
+    use crate::domain::Palette;
+    let mut m = model();
+    m.settings.profiles[0].threshold = 20;
+    let low = |at| reading(MOUSE, Level::Percent(15), at);
+    apply(&mut m, vec![low(START)], START);
+    let alert_id = m.low_battery_alert.as_ref().unwrap().1.id;
+    let notices = m.notices.clone();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(m.settings.appearance.palette, Palette::Titanium);
+
+    let assert_unchanged = |m: &Model| {
+        assert!(m.low.contains(MOUSE));
+        assert_eq!(m.last_charge.get(MOUSE), Some(&false));
+        assert_eq!(m.low_battery_alert.as_ref().unwrap().1.id, alert_id);
+        assert_eq!(m.notices, notices);
+    };
+    m.settings.appearance.palette = Palette::Blue;
+    for _ in 0..2 {
+        m.refresh_alerts_after_preferences(START + 1);
+        assert_unchanged(&m);
+    }
+    apply(&mut m, vec![low(START + 30)], START + 30);
+    assert_unchanged(&m);
+
+    assert!(m.settings.tracked.as_mut().unwrap().remove(MOUSE));
+    m.refresh_alerts_after_preferences(START + 31);
+    assert!(!m.low.contains(MOUSE));
+    assert!(!m.last_charge.contains_key(MOUSE));
+    assert_eq!(m.notices, notices);
 }

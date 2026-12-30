@@ -4,7 +4,7 @@ import {computed,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {invoke} from '@tauri-apps/api/core'
 import {BatteryMedium,Download,Trash2} from 'lucide-vue-next'
 import {labels,sources} from './model.js'
-const props=defineProps({native:Boolean, visible:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30}})
+const props=defineProps({native:Boolean, visible:Boolean, enabled:Boolean, onError:Function, revision:Number,initialDevice:{type:String,default:''},initialDays:{type:Number,default:30},navigationRequest:{type:Number,default:0}})
 const periods=[7,30,90,180,365,730,0]
 const device=ref(props.initialDevice),days=ref(props.initialDays),view=shallowRef({devices:[],points:[],sessions:0,hours:0,total_points:0})
 const loading=ref(false),available=ref(false),busy=ref(false),status=ref('')
@@ -34,14 +34,18 @@ async function load(){
   }
 }
 onUnmounted(()=>{request++})
-watch([device,days],()=>{
-  status.value=''
-  void load()
-})
-watch([()=>props.visible,()=>props.revision],([visible])=>{
-  if(visible) void load()
-  else {request++;loading.value=false}
-},{immediate:true})
+watch([device,days,()=>props.visible,()=>props.revision,()=>props.navigationRequest],
+  ([selected,period,visible,revision,navigation],[previousDevice,previousDays,wasVisible,previousRevision,previousNavigation])=>{
+    if(navigation!==previousNavigation && (selected!==props.initialDevice || period!==props.initialDays)){
+      device.value=props.initialDevice
+      days.value=props.initialDays
+      return
+    }
+    const filtersChanged=selected!==previousDevice || period!==previousDays
+    if(filtersChanged) status.value=''
+    if(!visible){request++;loading.value=false}
+    else if(filtersChanged || visible!==wasVisible || revision!==previousRevision) void load()
+  },{immediate:true})
 const series=computed(()=>{
   const all=view.value.points
   if (!device.value || !all.length) return null

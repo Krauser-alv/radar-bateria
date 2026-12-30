@@ -1,0 +1,92 @@
+/* Settings > Appearance: two selectable cards with CSS wireframes. */
+.navigation-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--panel);
+}
+.navigation-choices .navigation-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: stretch;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+}
+.navigation-choices .navigation-choice:hover { background: var(--surface); }
+.navigation-choices .navigation-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.navigation-choices .navigation-choice .nav-wireframe {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 54px;
+  margin-bottom: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.navigation-choices .navigation-choice[aria-pressed="true"] .nav-wireframe { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.navigation-choices .navigation-choice .nav-wireframe::after {
+  content: '';
+  position: absolute;
+  border: 1.5px solid currentColor;
+  background-color: var(--panel);
+  box-shadow: 0 2px 5px #0002;
+}
+.navigation-choices .navigation-choice[data-kind="dock"] .nav-wireframe::after {
+  left: 50%;
+  bottom: 6px;
+  width: 62%;
+  height: 11px;
+  transform: translateX(-50%);
+  border-radius: 6px;
+  background-image: radial-gradient(circle, currentColor 1.3px, transparent 1.8px);
+  background-position: 5px 50%;
+  background-size: 20% 100%;
+  background-repeat: repeat-x;
+}
+.navigation-choices .navigation-choice[data-kind="rail"] .nav-wireframe::after {
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 11px;
+  border-radius: 6px;
+  background-image: radial-gradient(circle, currentColor 1.3px, transparent 1.8px);
+  background-position: 50% 5px;
+  background-size: 100% 20%;
+  background-repeat: repeat-y;
+}
+.navigation-choices .navigation-choice strong { display: block; font-size: 12.5px; }
+.navigation-choices .navigation-choice small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.35; }
+.navigation-choices .navigation-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.settings-toolbar { justify-content: space-between; align-items: stretch; }
+.settings-tabs { display: flex; gap: 4px; flex-wrap: wrap; align-content: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 4px; background: var(--panel); }
+.settings-tabs button { border: 0; background: transparent; min-height: 33px; border-radius: 7px; color: var(--muted); padding: 6px 10px; }
+.settings-tabs button[aria-pressed="true"] { background: var(--tint); color: var(--accent); }
+.settings-category :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-category [tabindex="-1"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-category .setting-highlight { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); transition: background-color .3s ease; }
+
+@media (max-width: 630px) {
+  .navigation-choices { padding: 10px; gap: 8px; }
+}
