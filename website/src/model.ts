@@ -27,6 +27,7 @@ export interface Release {
   assets: Asset[]
 }
 
+export const localPreview = 'localPreview' in data && data.localPreview === true
 export const versions = data.versions as Release[]
 export const stable = versions.find(release => release.version === data.stable)!
 export const platformNames = { windows: 'Windows', linux: 'Linux', macos: 'macOS' }

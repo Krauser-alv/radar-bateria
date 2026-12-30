@@ -24,14 +24,13 @@ async function changeSystem(context,platform,ua,touch=0){
 const hero=page=>page.locator('.hero-actions .button-primary')
 const download=page=>page.locator('.download-action')
 const platformSelect=page=>page.locator('.download-fields select').first()
-const packageSelect=page=>page.locator('.download-fields select').nth(1)
 async function assertSame(page,suffix){
-  const url=await download(page).getAttribute('href')
-  assert.ok(url.endsWith(suffix),url)
-  assert.equal(await hero(page).getAttribute('href'),url)
+  const url=await download(page).evaluateAll((links,suffix)=>links.find(link=>link.getAttribute('href').endsWith(suffix))?.getAttribute('href'),suffix)
+  assert.ok(url,suffix)
+  if(suffix==='Setup.exe') assert.equal(await hero(page).getAttribute('href'),url)
 }
-async function assertChoose(page){
-  assert.equal(await download(page).count(),0)
+async function assertChoose(page,count){
+  assert.equal(await download(page).count(),count)
   assert.equal(await hero(page).getAttribute('href'),'#descargas')
 }
 
@@ -50,8 +49,9 @@ try {
         await page.goto(base+language+'/',{waitUntil:'networkidle'})
         await page.locator('.hero h1').waitFor()
         await assertSame(page,'Setup.exe')
-        for(const width of [320,375,430,768,1024,1366,1920,2560]){
+        for(const width of [320,375,390,430,768,1024,1366,1920,2560]){
           await page.setViewportSize({width,height:812})
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
           const state=await page.evaluate(()=>({
             overflow:document.documentElement.scrollWidth>innerWidth,
             productTop:Math.round(document.querySelector('.hero-window').getBoundingClientRect().top),
@@ -77,25 +77,19 @@ try {
         await page.locator('#preview-devices').click()
         await page.locator('#preview-devices').press('ArrowRight')
         assert.equal(await page.locator('#preview-health').getAttribute('aria-selected'),'true')
-        await page.locator('.screens-platform button').filter({hasText:'Linux'}).click()
-        assert.match(await page.locator('.showcase-image img').getAttribute('src'),/linux-health-/)
+        assert.match(await page.locator('.showcase-image img').getAttribute('src'),/images-1\.3\.0\/(en\/)?windows-health-/)
         await page.locator('.showcase-caption button').click()
         await page.locator('dialog[open] img').waitFor()
         await page.keyboard.press('Escape')
         await page.locator('dialog[open]').waitFor({state:'hidden'})
         await platformSelect(page).selectOption('linux')
-        await assertChoose(page)
-        assert.equal(await page.locator('.format-options button').count(),3)
-        const deb=await packageSelect(page).locator('option').evaluateAll(options=>options.find(o=>o.value.endsWith('.deb'))?.value)
-        assert.ok(deb)
-        await packageSelect(page).selectOption(deb)
-        await assertSame(page,'.deb')
+        await assertChoose(page,3)
+        for(const suffix of ['.deb','.rpm','.AppImage']) await assertSame(page,suffix)
         await page.locator('.download-detail summary').first().click()
-        assert.match(await page.locator('.download-detail code').textContent(),/^[0-9a-f]{64}$/)
+        assert.match(await page.locator('.download-detail code').first().textContent(),/^[0-9a-f]{64}$/)
         await platformSelect(page).selectOption('windows')
         await assertSame(page,'Setup.exe')
-        const portable=await packageSelect(page).locator('option').evaluateAll(options=>options.find(o=>o.value.endsWith('Portable.zip'))?.value)
-        await packageSelect(page).selectOption(portable)
+        await assertSame(page,'Portable.exe')
         await assertSame(page,'Portable.zip')
         const initial=await page.evaluate(()=>[performance.timeOrigin,history.length])
         await page.locator('.language-switch a[aria-current="page"]').click()
@@ -108,8 +102,8 @@ try {
         await assertSame(page,'Portable.zip')
         assert.equal(await page.evaluate(()=>performance.timeOrigin),initial[0])
         await platformSelect(page).selectOption('macos')
-        await assertChoose(page)
-        assert.equal(await page.locator('#faq details').count(),6)
+        await assertChoose(page,0)
+        assert.equal(await page.locator('#faq details').count(),5)
         assert.equal(await page.locator('#faq details[open]').count(),0)
         await page.locator('#faq summary').first().press('Enter')
         assert.equal(await page.locator('#faq details[open]').count(),1)
@@ -133,6 +127,8 @@ try {
         const fit=await page.evaluate(()=>document.body.getBoundingClientRect().right<=innerWidth+1)
         assert.equal(fit,true,'Desbordamiento con ampliación de interfaz al 200 %')
         await page.evaluate(()=>{document.documentElement.style.zoom=''})
+        await platformSelect(page).selectOption('')
+        await assertChoose(page,6)
         await page.evaluate(axe)
         const violations=await page.evaluate(async()=>{
           const result=await globalThis.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})
@@ -152,20 +148,17 @@ try {
         await changeSystem(context,platform,ua,touch)
         const page=await context.newPage()
         const images=[]
-        page.on('request',request=>{if(/\/images\/hero-/.test(request.url()))images.push(new URL(request.url()).pathname)})
+        page.on('request',request=>{if(/\/images-1\.3\.0\/(en\/)?hero-/.test(request.url()))images.push(new URL(request.url()).pathname)})
         await page.goto(base+'es/',{waitUntil:'networkidle'})
         assert.equal(await platformSelect(page).inputValue(),expected)
-        await assertChoose(page)
+        await assertChoose(page,expected==='macos'?0:expected==='linux'?3:6)
         if(name==='linux'){
-          const rpm=await packageSelect(page).locator('option').evaluateAll(options=>options.find(o=>o.value.endsWith('.rpm'))?.value)
-          assert.ok(rpm)
-          await packageSelect(page).selectOption(rpm)
           await assertSame(page,'.rpm')
           await platformSelect(page).selectOption('windows')
           await assertSame(page,'Setup.exe')
         }else if(name!=='macos'){
           await platformSelect(page).selectOption('linux')
-          await assertChoose(page)
+          await assertChoose(page,3)
         }
         checks.push({type:'system',engine,name,expected,images:[...new Set(images)]})
         await context.close()

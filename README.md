@@ -6,29 +6,28 @@
 
 Radar de Batería muestra la carga de dispositivos compatibles. En Windows, el indicador flotante puede seguir visible con el panel cerrado. En Linux, el panel lee las baterías que el sistema expone mediante UPower. Los ajustes y las lecturas se guardan localmente.
 
-## Radar de Batería 1.2.0 · Capturas / Screenshots
+## Radar de Batería 1.3.0 · Adelanto / Preview
 
-| [Español](https://batteryradar.pages.dev/es/#explorar) | [English](https://batteryradar.pages.dev/en/#explorar) |
+*Windows con datos de ejemplo · Windows with sample data*
+
+| Español | English |
 | :---: | :---: |
-| **Dispositivos · Windows** | **Devices · Windows** |
-| [![Carga de cuatro periféricos en tema oscuro · Windows](website/public/images-1.2.0/windows-devices-dark.webp)](website/public/images-1.2.0/windows-devices-dark.webp) | [![Four peripheral battery levels in dark mode · Windows](website/public/images-1.2.0/en/windows-devices-dark.webp)](website/public/images-1.2.0/en/windows-devices-dark.webp) |
-| **Salud de batería · Linux** | **Battery health · Linux** |
-| [![Capacidad de las baterías internas y autonomía de los periféricos en tema claro · Linux](website/public/images-1.2.0/linux-health-light.webp)](website/public/images-1.2.0/linux-health-light.webp) | [![Internal battery capacity and peripheral battery life in light mode · Linux](website/public/images-1.2.0/en/linux-health-light.webp)](website/public/images-1.2.0/en/linux-health-light.webp) |
+| **Dispositivos con la paleta Titanio** | **Devices with the Titanium palette** |
+| [![Dispositivos con la paleta Titanio](docs/images-1.3.0/es/windows-devices-titanium-dark.webp)](docs/images-1.3.0/es/windows-devices-titanium-dark.webp) | [![Devices with the Titanium palette](docs/images-1.3.0/en/windows-devices-titanium-dark.webp)](docs/images-1.3.0/en/windows-devices-titanium-dark.webp) |
 
 <details>
-<summary>Historial y ajustes / History and settings</summary>
+<summary>Salud, historial y ajustes / Health, history and settings</summary>
 
-| [Español](https://batteryradar.pages.dev/es/#explorar) | [English](https://batteryradar.pages.dev/en/#explorar) |
+| Español | English |
 | :---: | :---: |
-| **Historial · Windows** | **History · Windows** |
-| [![Sesiones de descarga de los audífonos · Windows](website/public/images-1.2.0/windows-history-light.webp)](website/public/images-1.2.0/windows-history-light.webp) | [![Wireless headset discharge sessions · Windows](website/public/images-1.2.0/en/windows-history-light.webp)](website/public/images-1.2.0/en/windows-history-light.webp) |
-| **Ajustes · Linux** | **Settings · Linux** |
-| [![Preferencias de apariencia y notificaciones · Linux](website/public/images-1.2.0/linux-settings-dark.webp)](website/public/images-1.2.0/linux-settings-dark.webp) | [![Appearance and notification preferences · Linux](website/public/images-1.2.0/en/linux-settings-dark.webp)](website/public/images-1.2.0/en/linux-settings-dark.webp) |
+| **Salud de batería y autonomía** | **Battery health and runtime** |
+| [![Salud de batería y autonomía](docs/images-1.3.0/es/windows-health-dark.webp)](docs/images-1.3.0/es/windows-health-dark.webp) | [![Battery health and runtime](docs/images-1.3.0/en/windows-health-dark.webp)](docs/images-1.3.0/en/windows-health-dark.webp) |
+| **Historial de descarga** | **Discharge history** |
+| [![Historial de descarga](docs/images-1.3.0/es/windows-history-light.webp)](docs/images-1.3.0/es/windows-history-light.webp) | [![Discharge history](docs/images-1.3.0/en/windows-history-light.webp)](docs/images-1.3.0/en/windows-history-light.webp) |
+| **Ajustes de apariencia** | **Appearance settings** |
+| [![Ajustes de apariencia](docs/images-1.3.0/es/windows-settings-light.webp)](docs/images-1.3.0/es/windows-settings-light.webp) | [![Appearance settings](docs/images-1.3.0/en/windows-settings-light.webp)](docs/images-1.3.0/en/windows-settings-light.webp) |
 
 </details>
-
-*Capturas con datos de ejemplo. Selecciona una imagen para ampliarla.*<br>
-*Screenshots use sample data. Select an image to enlarge it.*
 
 ## Novedades de la 1.2.3 / What’s new
 

@@ -1,51 +1,37 @@
 import { computed, ref } from 'vue'
 import { stable, type VisitorPlatform } from './model'
-import { packagesFor, platformDownload, selectedDownload, type DownloadPlatform } from './download-selection'
+import { packagesFor, platformDownload, recommendedDownload, type DownloadPlatform } from './download-selection'
 
-const key='radar-download-selection'
+const key = 'radar-download-selection'
 
 export function useDownloads() {
-  const detected=ref<VisitorPlatform|null>(null)
-  const platform=ref<DownloadPlatform>('windows')
-  const selected=ref('')
-  const manuallySelected=ref(false)
-  const assets=computed(()=>packagesFor(stable.assets,platform.value))
-  const asset=computed(()=>selectedDownload(stable.assets,platform.value,selected.value))
+  const detected = ref<VisitorPlatform | null>(null)
+  const platform = ref<DownloadPlatform>('')
+  const manuallySelected = ref(false)
+  const assets = computed(() => packagesFor(stable.assets, platform.value))
+  const asset = computed(() => recommendedDownload(stable.assets, platform.value))
 
-  function persist() {
+  function detect(value: VisitorPlatform) {
+    detected.value = value
+    if (manuallySelected.value) return
     try {
-      sessionStorage.setItem(key,JSON.stringify({platform:platform.value,file:selected.value}))
-    } catch { /* The selection remains available in memory. */ }
-  }
-
-  function detect(value:VisitorPlatform) {
-    detected.value=value
-    if(manuallySelected.value) return
-    try {
-      const saved=JSON.parse(sessionStorage.getItem(key) ?? 'null')
-      if(saved && (saved.platform==='' || ['windows','linux','macos'].includes(saved.platform))) {
-        platform.value=saved.platform
-        selected.value=assets.value.some(a=>a.file===saved.file)?saved.file:''
-        manuallySelected.value=true
+      const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+      if (saved && (saved.platform === '' || ['windows', 'linux', 'macos'].includes(saved.platform))) {
+        platform.value = saved.platform
+        manuallySelected.value = true
         return
       }
-    } catch { /* Ignore an unavailable or invalid preference. */ }
-    platform.value=platformDownload(value)
-    selected.value=''
+    } catch { /* Keep working in memory if storage is unavailable. */ }
+    platform.value = platformDownload(value)
   }
 
-  function choosePlatform(value:DownloadPlatform) {
-    platform.value=value
-    selected.value=''
-    manuallySelected.value=true
-    persist()
+  function choosePlatform(value: DownloadPlatform) {
+    platform.value = value
+    manuallySelected.value = true
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ platform: value }))
+    } catch { /* Keep the manual selection in memory. */ }
   }
 
-  function chooseFile(file:string) {
-    selected.value=assets.value.some(a=>a.file===file)?file:''
-    manuallySelected.value=true
-    persist()
-  }
-
-  return {detected,platform,selected,assets,asset,detect,choosePlatform,chooseFile}
+  return { detected, platform, assets, asset, detect, choosePlatform }
 }
