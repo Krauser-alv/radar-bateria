@@ -46,7 +46,9 @@ Las rutas de publicación son `/data/latest.json` y `/data/releases.json`. Una r
 
 - `src/content.ts` y `src/faq.ts` contienen la redacción española e inglesa. TypeScript comprueba que ambos idiomas tengan las mismas propiedades.
 - `src/release-translations.json` contiene las traducciones inglesas revisadas de 1.0.0, 1.1.0 y 1.2.0. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada, se presenta el original con su idioma identificado.
-- `public/images-1.2.0/` contiene capturas reales de los paquetes oficiales 1.2.0 en WebView2 y WebKitGTK con perfiles aislados y datos ficticios. El indicador Win32 se capturó con la compilación de pruebas 1.2.0 porque el modo de demostración está desactivado en producción. Los recursos utilizan WebP con variantes de tamaño para móviles. Las capturas en español están en la carpeta principal y las de inglés en `en/`. Cada idioma incluye su portada, indicador, galería y tarjeta social.
+- `public/images-1.3.0/` contiene las capturas de la interfaz, indicador nativo y tarjetas sociales actuales. Consulta [CAPTURAS.md](CAPTURAS.md) para el inventario y la revisión local.
+- `src/content.ts` define `previewAvailability` para la vista «Prueba el aspecto de Radar»: por ahora solo hay variantes de Dispositivos. Si falta una toma, se quita de esa lista y la demostración oculta e indica la variante.
+- `CAPTURAS.md` enumera el inventario integrado, las capturas pendientes de Linux y los pasos para añadir o reemplazar archivos.
 - `public/icons/` contiene el logo oficial y el favicon original.
 - Para una actualización pública, reemplazar las capturas solo después de publicar la versión correspondiente. Comprobar visualmente que no muestran nombres, rutas, identificadores ni datos personales.
 

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown, ArrowUpRight } from 'lucide-vue-next'
 import { copy, type Language } from './content'
-import { versions, stable, formatDate, type Release } from './model'
+import { versions, stable, localPreview, formatDate, type Release } from './model'
 import translations from './release-translations.json'
 
 const props=defineProps<{language:Language}>()
@@ -18,7 +18,8 @@ function translated(release:Release){
      release.notes.some((note,i)=>note.text!==entry.source[i]))return null
   return entry
 }
-const displayed=computed(()=>versions.slice(0,limit.value).map(release=>{
+const historyVersions = versions.filter(release => !localPreview || release.version !== stable.version)
+const displayed=computed(()=>historyVersions.slice(0,limit.value).map(release=>{
   const entry=translated(release)
   return { ...release, displayedTitle:entry?.title??release.title,
     displayedNotes:release.notes.map((note,index)=>({...note,text:entry?.notes[index]??note.text})),
@@ -49,7 +50,7 @@ const displayed=computed(()=>versions.slice(0,limit.value).map(release=>{
           <a class="text-link" :href="release.url">{{ t.official }} <ArrowUpRight :size="15" aria-hidden="true" /></a>
         </div>
       </details>
-      <button v-if="versions.length>limit" class="button button-quiet more-releases" type="button" @click="limit+=5">{{ t.more }}</button>
+      <button v-if="historyVersions.length>limit" class="button button-quiet more-releases" type="button" @click="limit+=5">{{ t.more }}</button>
     </div>
   </section>
 </template>

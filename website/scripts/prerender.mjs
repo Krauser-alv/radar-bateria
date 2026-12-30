@@ -20,7 +20,7 @@ const locations = [
 ]
 
 for (const { path, language } of locations) {
-  const { html, title, description, version, images } = await render(language)
+  const { html, title, description, version, images, socialAlt } = await render(language)
   const canonical = new URL(`${language}/`, site).href
   const ogImage = new URL(`${images}social-radar-${language}.png`, site).href
   const structured = {
@@ -52,11 +52,12 @@ for (const { path, language } of locations) {
     `<meta property="og:image" content="${ogImage}">`,
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',
-    `<meta property="og:image:alt" content="${language === 'es' ? 'Logo de Radar y captura del panel de Dispositivos' : 'Radar logo and Devices dashboard'}">`,
+    `<meta property="og:image:alt" content="${escape(socialAlt)}">`,
     '<meta name="twitter:card" content="summary_large_image">',
     `<meta name="twitter:title" content="${escape(title)}">`,
     `<meta name="twitter:description" content="${escape(description)}">`,
     `<meta name="twitter:image" content="${ogImage}">`,
+    `<meta name="twitter:image:alt" content="${escape(socialAlt)}">`,
     `<script type="application/ld+json">${JSON.stringify(structured).replaceAll('<', '\\u003c')}</script>`,
   ].join('\n')
   const page = template.replace('<html lang="es">', `<html lang="${language}">`)

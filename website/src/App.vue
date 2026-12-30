@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
-  Activity, ArrowDown, ArrowRight, ArrowUpRight, BatteryMedium, Bell,
-  Code2, Cpu, Database, Gamepad2, Github, HardDrive, History,
-  Laptop, Menu, Monitor, ShieldCheck, SlidersHorizontal, UserRound, X,
+  Activity, ArrowDown, ArrowRight, ArrowUpRight, Bell, Code2, Cpu, Database,
+  Gamepad2, Github, HardDrive, History, Laptop, Menu, Mic, Monitor, PanelLeft,
+  ShieldCheck, SlidersHorizontal, UserRound, X,
 } from 'lucide-vue-next'
-import { base, copy, docs, repository, screenshotDirectory, locale, type Language } from './content'
+import { base, copy, docs, repository, socialDirectory, locale, type Language } from './content'
 import { save, stored, visitorPlatform, type Theme } from './model'
 import Downloads from './Downloads.vue'
 import Hero from './Hero.vue'
@@ -27,7 +27,7 @@ function applyLanguage(next: Language) {
   const link=document.querySelector<HTMLLinkElement>('link[hreflang="'+next+'"]')
   if(!canonical || !link) return
   canonical.href=link.href
-  const image=new URL('../'+screenshotDirectory(next)+'social-radar-'+next+'.png',link.href).href
+  const image=new URL('../'+socialDirectory(next)+'social-radar-'+next+'.png',link.href).href
   const update=(selector:string,value:string)=>{
     document.querySelectorAll<HTMLMetaElement>(selector).forEach(tag=>{ tag.content=value })
   }
@@ -37,20 +37,28 @@ function applyLanguage(next: Language) {
   update('[property="og:image"],[name="twitter:image"]',image)
   update('[property="og:locale"]',locale[next].replace('-','_'))
   update('[property="og:locale:alternate"]',locale[next==='en'?'es':'en'].replace('-','_'))
-  update('[property="og:image:alt"]',t.value.heroAlt)
+  update('[property="og:image:alt"],[name="twitter:image:alt"]',t.value.socialAlt)
 }
-function changeLanguage(next: Language) {
+async function changeLanguage(next: Language) {
   if(next===language.value) return
+  const position=window.scrollY
   save('radar-language',next)
   history.pushState(null,'',base+next+'/'+location.search+location.hash)
   applyLanguage(next)
+  await nextTick()
+  window.scrollTo(0,position)
+  requestAnimationFrame(()=>window.scrollTo(0,position))
 }
-function restoreLanguage() {
+async function restoreLanguage() {
+  const position=window.scrollY
   const route=location.pathname.slice(base.length).split('/')[0]
   const next=route==='en'?'en':'es'
   if(next!==language.value){
     save('radar-language',next)
     applyLanguage(next)
+    await nextTick()
+    window.scrollTo(0,position)
+    requestAnimationFrame(()=>window.scrollTo(0,position))
   }
 }
 onUnmounted(()=>window.removeEventListener('popstate',restoreLanguage))
@@ -58,9 +66,11 @@ const links = computed(() => [
   ['funciones', t.value.features], ['tecnologia', t.value.technology],
   ['descargas', t.value.downloads], ['versiones', t.value.versions], ['faq', 'FAQ'],
 ])
-const featureIcons = [BatteryMedium, Gamepad2, Activity, History, Bell, SlidersHorizontal]
+const assuranceIcons = [UserRound, Cpu, ShieldCheck, Code2]
+const solutionIcons = [Monitor, Mic, History, PanelLeft]
+const extraIcons = [Bell, SlidersHorizontal, ArrowDown]
 const theme = ref<Theme>('system')
-const { detected, platform, selected, assets, asset, detect, choosePlatform, chooseFile }=useDownloads()
+const { detected, platform, assets, asset, detect, choosePlatform }=useDownloads()
 const menuOpen = ref(false)
 const mobileMenu = ref<HTMLButtonElement>()
 function setTheme(mode: Theme) {
@@ -114,29 +124,59 @@ onMounted(() => {
   <main id="contenido" tabindex="-1">
     <Hero :language="language" :theme="theme" :asset="asset" :platform="platform" />
 
-    <div class="assurances" aria-label="Radar de Batería">
+    <div class="assurances" :aria-label="t.assuranceItems[0]">
       <div class="wrap assurance-grid">
-        <span><UserRound :size="19" aria-hidden="true" /> {{ t.privacyItems[1] }}</span>
-        <span><Cpu :size="19" aria-hidden="true" /> Rust · Tauri 2</span>
-        <span><ShieldCheck :size="19" aria-hidden="true" /> {{ t.privacyItems[0] }}</span>
-        <span><Code2 :size="19" aria-hidden="true" /> {{ t.openSource }} · MIT</span>
+        <span v-for="(label, index) in t.assuranceItems" :key="label">
+          <component :is="assuranceIcons[index]" :size="18" aria-hidden="true" /> {{ label }}
+        </span>
       </div>
     </div>
 
-    <Showcase :language="language" :theme="theme" />
-
-    <section id="funciones" class="section feature-section" aria-labelledby="feature-title">
+    <section id="funciones" class="section solutions-section" aria-labelledby="feature-title">
       <div class="wrap">
-        <div class="section-heading"><span class="eyebrow">{{ t.features }}</span><h2 id="feature-title">{{ t.featureTitle }}</h2></div>
-        <div class="features-grid">
-          <article v-for="([title, description], index) in t.featureList" :key="title" class="feature">
-            <span class="feature-icon"><component :is="featureIcons[index]" :size="23" aria-hidden="true" /></span>
-            <h3>{{ title }}</h3>
-            <p>{{ description }}</p>
+        <div class="solutions-intro">
+          <div class="section-heading">
+            <span class="eyebrow">{{ t.problems }}</span>
+            <h2 id="feature-title">{{ t.problemsTitle }}</h2>
+            <p>{{ t.problemsText }}</p>
+          </div>
+          <div class="platform-legend">
+            <h3>{{ t.platformLegend }}</h3>
+            <ul>
+              <li><span class="platform-tag" data-platform="windows">{{ t.platformLabels.windows }}</span><span>{{ t.windowsSupport }}</span></li>
+              <li><span class="platform-tag" data-platform="linux">{{ t.platformLabels.linux }}</span><span>{{ t.linuxSupport }}</span></li>
+              <li><span class="platform-tag" data-platform="depends">{{ t.platformLabels.depends }}</span><span>{{ t.dependsNote }}</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="solution-list">
+          <article v-for="(solution, index) in t.solutions" :key="solution.title" class="solution">
+            <span class="solution-index" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="solution-icon"><component :is="solutionIcons[index]" :size="21" aria-hidden="true" /></span>
+            <div class="solution-main">
+              <div class="solution-tags">
+                <span v-for="tag in solution.platforms" :key="tag" class="platform-tag" :data-platform="tag">{{ t.platformLabels[tag] }}</span>
+              </div>
+              <h3>{{ solution.title }}</h3>
+              <p>{{ solution.text }}</p>
+              <p class="solution-note">{{ solution.note }}</p>
+            </div>
           </article>
+        </div>
+        <div class="extra-block">
+          <h3 class="extra-title">{{ t.moreTitle }}</h3>
+          <div class="extra-grid">
+            <article v-for="([title, description], index) in t.extraFeatures" :key="title">
+              <component :is="extraIcons[index]" :size="18" aria-hidden="true" />
+              <h4>{{ title }}</h4>
+              <p>{{ description }}</p>
+            </article>
+          </div>
         </div>
       </div>
     </section>
+
+    <Showcase :language="language" :theme="theme" />
 
     <section id="tecnologia" class="section wrap technology" aria-labelledby="tech-title">
       <div class="section-heading">
@@ -165,18 +205,6 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="section everyday-section" aria-labelledby="everyday-title">
-      <div class="wrap">
-        <div class="section-heading"><h2 id="everyday-title">{{ t.everydayTitle }}</h2></div>
-        <div class="everyday-grid">
-          <article v-for="([title, description], index) in t.everyday" :key="title">
-            <component :is="[Gamepad2, Activity, Laptop][index]" :size="26" aria-hidden="true" />
-            <h3>{{ title }}</h3><p>{{ description }}</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
     <section id="privacidad" class="section privacy-section" aria-labelledby="privacy-title">
       <div class="privacy-layout wrap">
         <div class="section-heading">
@@ -195,7 +223,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <Downloads :language="language" :detected="detected" :platform="platform" :selected="selected" :assets="assets" :asset="asset" @platform="choosePlatform" @file="chooseFile" />
+    <Downloads :language="language" :detected="detected" :platform="platform" :assets="assets" @platform="choosePlatform" />
     <PlatformComparison :language="language" />
 
     <ReleaseHistory :language="language" />
