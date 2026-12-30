@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {csv, defaults, defaultTheme, isSelectable, levelText, parseTheme, samples, selected, tone} from '../src/model.js'
+import {chargeScore, csv, defaults, defaultTheme, isSelectable, levelText, parseTheme, samples, selected, tone} from '../src/model.js'
+
+test('tier gauges follow the native scale without displaying a percentage',()=>{
+  assert.deepEqual([0,1,2,3].map(tier=>chargeScore({tier})),[5,35,65,100])
+  assert.equal(chargeScore({percent:0}),0)
+  assert.equal(chargeScore('unknown'),undefined)
+  assert.equal(chargeScore({tier:4}),undefined)
+  for(const tier of [0,1,2,3]) assert.doesNotMatch(levelText({tier}),/%/)
+})
 
 test('the active selector retains unchecked devices and rejects saved stale readings',()=>{
   const settings=defaults()

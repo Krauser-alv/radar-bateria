@@ -10,10 +10,11 @@ import Indicator from './Indicator.vue'
 import Segmented from './Segmented.vue'
 import SettingRow from './SettingRow.vue'
 import SwitchControl from './SwitchControl.vue'
+import './settings.css'
 import {appName,clone,labels,levelText,samples,selected} from './model.js'
 
 const props=defineProps({settings:Object,profile:Object,snapshot:Object,selectableDevices:Array,
-  ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function,flush:Function,reload:Function})
+  ready:Boolean,native:Boolean,searching:Boolean,diagnostic:Boolean,prefs:Function,action:Function,flush:Function,reload:Function,visible:Boolean})
 const emit=defineEmits(['about','check-device','open-history','notice'])
 const linux=computed(()=>props.snapshot.diagnostic?.platform==='linux')
 const caps=computed(()=>props.snapshot.hud_capabilities ?? {floating:!linux.value,transparency:!linux.value,click_through:!linux.value,positioning:!linux.value,multi_monitor:!linux.value,global_shortcut:!linux.value,fullscreen_detection:!linux.value,drag:!linux.value,compact:linux.value})
@@ -25,6 +26,7 @@ const searchable=[
   ['appearance','palette','appearance.color','redesign.key_theme'],['appearance','icon','appearance.icon','redesign.key_theme'],
   ['appearance','theme','ui.tema','redesign.key_theme'],['appearance','material','appearance.material','appearance.intensity'],
   ['appearance','language','ui.idioma','redesign.key_language'],['appearance','cards','ui.tamano_de_las_tarjetas','ui.orden_de_los_dispositivos'],
+  ['appearance','navigation','navigation.style','navigation.key'],
   ['indicator','hud','ui.indicador_flotante','redesign.key_mic'],['indicator','opacity','ui.opacidad','appearance.hud_glass'],
   ['notifications','notifications','ui.notificaciones','ui.umbral_de_bateria_baja'],
   ['monitoring','startup','ui.inicio','redesign.key_startup'],['monitoring','bluetooth','ui.lecturas_bluetooth','ui.intervalo_de_actualizacion'],
@@ -62,9 +64,12 @@ const micControl=computed(()=>import.meta.env.DEV && props.snapshot.app_review &
   ? {label:t('redesign.review_mic'),toggle:()=>props.action('review_mic')}:null)
 const previewRows=computed(()=>(import.meta.env.DEV && props.snapshot.demo?samples(2):props.snapshot.rows).slice(0,4))
 const previewOpacity=computed(()=>props.profile.smart && previewRows.value.some(d=>d.low)?100:props.profile.opacity)
-const previewEvidence=computed(()=>JSON.stringify(props.snapshot.rows.map(row=>[row.id,row.level,row.charging])))
-watch([category,()=>props.profile.style,()=>props.ready,previewEvidence],([section,style,ready])=>{
-  if(section==='indicator' && style===1 && ready && props.native)void props.action('hud_preview')
+const previewEvidence=computed(()=>{
+  if(!props.visible || !props.native || !props.ready || category.value!=='indicator' || props.profile.style!==1) return null
+  return JSON.stringify(props.snapshot.rows.map(row=>[row.id,row.level,row.charging]))
+})
+watch(previewEvidence,(evidence,previousEvidence)=>{
+  if(evidence !== null && evidence !== previousEvidence)void props.action('hud_preview')
 },{immediate:true})
 
 const defaultPlace={monitor:'',x:{far:16},y:{near:16}}
@@ -87,7 +92,7 @@ function setNumber(object,key,event,min,max){
 </script>
 
 <template>
-  <header class="view-heading"><div><h1>{{t('ui.ajustes')}}</h1><p>{{t('redesign.settings_intro')}}</p></div><button class="open-about" @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button></header>
+  <header class="view-heading"><div><h1>{{t('ui.ajustes')}}</h1><p>{{t('redesign.settings_intro')}}</p></div><button v-if="category!=='support'" class="open-about" @click="$emit('about')"><Info :size="15"/>{{t('about.title')}}</button></header>
   <div class="settings-toolbar">
     <div class="settings-tabs" role="group" :aria-label="t('redesign.settings_categories')">
       <button v-for="[id,label] in categories" v-show="native || id!=='data'" :key="id" type="button" :aria-pressed="category===id" @click="selectCategory(id)">{{t(label)}}</button>
@@ -111,6 +116,15 @@ function setNumber(object,key,event,min,max){
         <SettingRow v-if="settings.appearance.surface==='glass'" :title="t('appearance.intensity')" :disabled="!!snapshot.reduce_transparency">
           <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')"/><output>{{settings.appearance.glass_intensity}} %</output></label>
         </SettingRow>
+      </section>
+      <h2 class="group-label">{{t('navigation.style')}}</h2>
+      <section id="setting-navigation" class="navigation-choices" tabindex="-1" role="group" :aria-label="t('navigation.style')">
+        <button v-for="id in ['dock','rail']" :key="id" type="button" class="navigation-choice" :data-kind="id"
+          :aria-pressed="(settings.navigation || 'dock')===id" @click="settings.navigation=id">
+          <span class="nav-wireframe" aria-hidden="true"></span>
+          <strong>{{t('navigation.'+id)}}</strong>
+          <small>{{t('navigation.'+id+'Hint')}}</small>
+        </button>
       </section>
       <h2 class="group-label">{{t('ui.apariencia')}}</h2>
       <section class="card settings-card">
@@ -316,10 +330,7 @@ function setNumber(object,key,event,min,max){
     </div>
   </div>
   <footer class="settings-footer">
-    <div>
-      <h2>{{t('ui.acerca_de')}}</h2>
-      <p>{{appName}} {{t('ui.version')}} {{snapshot.diagnostic?.version || version}}</p>
-    </div>
+    <p>{{appName}} {{t('ui.version')}} {{snapshot.diagnostic?.version || version}}</p>
     <button v-if="native" @click="action('quit')">{{t('ui.salir_de')}} {{appName}}</button>
   </footer>
 </template>

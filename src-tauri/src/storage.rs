@@ -108,7 +108,7 @@ pub fn parse(bytes: &[u8]) -> Result<Settings, String> {
 fn appearance_legacy_migration_preserves_profile_and_data_preferences() {
     use crate::domain::{AppIcon, Palette, Surface};
     let fresh = Settings::default();
-    assert_eq!(fresh.appearance.palette, Palette::Emerald);
+    assert_eq!(fresh.appearance.palette, Palette::Titanium);
     assert_eq!(fresh.appearance.surface, Surface::Solid);
     let mut old = serde_json::to_value(fresh).unwrap();
     old.as_object_mut().unwrap().remove("appearance");
@@ -220,5 +220,62 @@ mod tests {
         ] {
             assert!(upgraded.get(removed).is_none());
         }
+    }
+
+    #[test]
+    fn navigation_preferences_save_and_reopen_without_touching_history() {
+        use crate::domain::{AppIcon, DeviceOptions, Navigation, Palette, Surface};
+        let dir = tempfile::tempdir().unwrap();
+        let history = dir.path().join("history.sqlite3");
+        fs::write(&history, b"synthetic-history-sentinel").unwrap();
+        let mut expected = Settings::default();
+        expected.appearance.palette = Palette::Blue;
+        expected.appearance.icon = AppIcon::Hex;
+        expected.appearance.surface = Surface::Glass;
+        expected.profiles[0].name = "Trabajo".into();
+        expected.profiles[0].theme.accent = "#123456".into();
+        expected.shortcut = "Ctrl+Shift+R".into();
+        expected.devices.insert(
+            "xinput:0".into(),
+            DeviceOptions {
+                alias: "Mando".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        expected.retention = 90;
+
+        for (navigation, rail_expanded, encoded) in [
+            (Navigation::Rail, true, "rail"),
+            (Navigation::Dock, false, "dock"),
+        ] {
+            expected.navigation = navigation;
+            expected.rail_expanded = rail_expanded;
+            save(dir.path(), &expected).unwrap();
+            let (loaded, error) = load(dir.path());
+            assert!(error.is_none());
+            loaded.validate().unwrap();
+            assert_eq!(loaded.navigation, navigation);
+            assert_eq!(loaded.rail_expanded, rail_expanded);
+            assert_eq!(
+                serde_json::to_value(&loaded).unwrap(),
+                serde_json::to_value(&expected).unwrap()
+            );
+            let disk: serde_json::Value =
+                serde_json::from_slice(&fs::read(dir.path().join("settings.json")).unwrap())
+                    .unwrap();
+            assert_eq!(disk["navigation"], encoded);
+            assert_eq!(disk["rail_expanded"], rail_expanded);
+            assert!(disk["appearance"].get("navigation").is_none());
+            assert!(disk["appearance"].get("rail_expanded").is_none());
+        }
+
+        assert_eq!(fs::read(&history).unwrap(), b"synthetic-history-sentinel");
+        let mut files: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["history.sqlite3", "settings.json"]);
     }
 }

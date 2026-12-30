@@ -93,7 +93,7 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\0', "�").replace('\'', "''"))
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Point {
     pub device: String,
     pub name: String,
@@ -357,6 +357,27 @@ impl History {
             .to_string_lossy()
             .into_owned()
     }
+    fn prepare(&self, sql: &CStr) -> Result<Statement, String> {
+        let mut statement = ptr::null_mut();
+        if unsafe { sqlite3_prepare_v2(self.db, sql.as_ptr(), -1, &mut statement, ptr::null_mut()) }
+            != 0
+        {
+            return Err(self.error());
+        }
+        Ok(Statement(statement))
+    }
+
+    // A column view borrows Statement, so stepping needs an exclusive borrow.
+    fn next_row(&self, statement: &mut Statement) -> Result<bool, String> {
+        const SQLITE_ROW: c_int = 100;
+        const SQLITE_DONE: c_int = 101;
+        match unsafe { sqlite3_step(statement.0) } {
+            SQLITE_ROW => Ok(true),
+            SQLITE_DONE => Ok(false),
+            _ => Err(self.error()),
+        }
+    }
+
     fn query(&self, sql: &str) -> Result<Vec<Vec<String>>, String> {
         unsafe extern "C" fn collect(
             ctx: *mut c_void,
@@ -736,13 +757,7 @@ impl History {
              ORDER BY device,at,id"
         ))
         .map_err(|error| error.to_string())?;
-        let mut statement = ptr::null_mut();
-        if unsafe { sqlite3_prepare_v2(self.db, sql.as_ptr(), -1, &mut statement, ptr::null_mut()) }
-            != 0
-        {
-            return Err(self.error());
-        }
-        let statement = Statement(statement);
+        let mut statement = self.prepare(&sql)?;
         for (index, id) in devices.keys().enumerate() {
             // SQLITE_STATIC is safe because devices outlives the statement and each key is immutable.
             if unsafe {
@@ -758,44 +773,37 @@ impl History {
                 return Err(self.error());
             }
         }
-        loop {
-            const SQLITE_ROW: c_int = 100;
-            const SQLITE_DONE: c_int = 101;
-            match unsafe { sqlite3_step(statement.0) } {
-                SQLITE_DONE => return Ok(analyses),
-                SQLITE_ROW => {
-                    let id = statement.text(0);
-                    let Some(analysis) = analyses.get_mut(id) else {
-                        continue;
-                    };
-                    let (Ok(at), Ok(until), Ok(level)) = (
-                        u64::try_from(statement.number(4)),
-                        u64::try_from(statement.number(5)),
-                        u8::try_from(statement.number(6)),
-                    ) else {
-                        continue;
-                    };
-                    let charging = statement.number(7);
-                    if !(0..=1).contains(&charging) {
-                        continue;
-                    }
-                    analysis.read(
-                        Reading {
-                            source: statement.text(1),
-                            kind: statement.text(2),
-                            session: statement.number(3),
-                            at,
-                            until,
-                            level,
-                            charging: charging == 1,
-                        },
-                        since.max(devices[id]),
-                        now,
-                    );
-                }
-                _ => return Err(self.error()),
+        while self.next_row(&mut statement)? {
+            let id = statement.text(0);
+            let Some(analysis) = analyses.get_mut(id) else {
+                continue;
+            };
+            let (Ok(at), Ok(until), Ok(level)) = (
+                u64::try_from(statement.number(4)),
+                u64::try_from(statement.number(5)),
+                u8::try_from(statement.number(6)),
+            ) else {
+                continue;
+            };
+            let charging = statement.number(7);
+            if !(0..=1).contains(&charging) {
+                continue;
             }
+            analysis.read(
+                Reading {
+                    source: statement.text(1),
+                    kind: statement.text(2),
+                    session: statement.number(3),
+                    at,
+                    until,
+                    level,
+                    charging: charging == 1,
+                },
+                since.max(devices[id]),
+                now,
+            );
         }
+        Ok(analyses)
     }
 
     pub fn latest_devices(&self) -> Result<Vec<(String, String, u64)>, String> {
@@ -828,28 +836,42 @@ impl History {
         .map(|_| ())
     }
 
-    fn points(&self, filter: &str, since: u64) -> Result<Vec<Point>, String> {
-        Ok(self
-            .query(&format!(
-                "SELECT device,name,source,session,at,until,kind,level,charging
-            FROM readings WHERE until>={since}{filter} ORDER BY at,id"
-            ))?
-            .into_iter()
-            .filter_map(Self::point)
-            .collect())
+    // Keep only the final Point values, never the full SQLite result as strings.
+    fn read_points(
+        &self,
+        filter: &str,
+        limit: Option<usize>,
+        mut emit: impl FnMut(Point),
+    ) -> Result<(), String> {
+        let order = match limit {
+            Some(limit) => format!("at DESC,id DESC LIMIT {limit}"),
+            None => "at,id".to_owned(),
+        };
+        let sql = CString::new(format!(
+            "SELECT device,name,source,session,at,until,kind,level,charging
+             FROM readings WHERE {filter} ORDER BY {order}"
+        ))
+        .map_err(|err| err.to_string())?;
+        let mut statement = self.prepare(&sql)?;
+        while self.next_row(&mut statement)? {
+            if let Some(point) = Self::point(|column| statement.text(column)) {
+                emit(point);
+            }
+        }
+        Ok(())
     }
 
-    fn point(r: Vec<String>) -> Option<Point> {
+    fn point<'a>(column: impl Fn(c_int) -> &'a str) -> Option<Point> {
         Some(Point {
-            device: r[0].clone(),
-            name: r[1].clone(),
-            source: r[2].clone(),
-            session: r[3].parse().ok()?,
-            at: r[4].parse().ok()?,
-            until: r[5].parse().ok()?,
-            kind: r[6].clone(),
-            level: r[7].parse().ok()?,
-            charging: r[8] == "1",
+            session: column(3).parse().ok()?,
+            at: column(4).parse().ok()?,
+            until: column(5).parse().ok()?,
+            level: column(7).parse().ok()?,
+            charging: column(8) == "1",
+            device: column(0).to_owned(),
+            name: column(1).to_owned(),
+            source: column(2).to_owned(),
+            kind: column(6).to_owned(),
         })
     }
 
@@ -886,12 +908,12 @@ impl History {
             .map(|id| quote(id))
             .collect::<Vec<_>>()
             .join(",");
-        for point in self.points(&format!(" AND device IN ({ids})"), since)? {
+        let filter = format!("until>={since} AND device IN ({ids})");
+        self.read_points(&filter, None, |point| {
             if let Some(device) = series.get_mut(&point.device) {
                 device.points.push(point);
             }
-        }
-        Ok(())
+        })
     }
 
     pub fn active_history_session(&self, device: Option<&str>) -> Option<i64> {
@@ -935,20 +957,15 @@ impl History {
         let sessions = totals[1].parse().unwrap_or_default();
         let hours = totals[2].parse::<f64>().unwrap_or_default() / 3600.0;
         let limit = if device.is_some() { 1200 } else { 15 };
-        let mut points: Vec<_> = self
-            .query(&format!(
-                "SELECT device,name,source,session,at,until,kind,level,charging
-             FROM readings WHERE {filter} ORDER BY at DESC,id DESC LIMIT {limit}"
-            ))?
-            .into_iter()
-            .filter_map(Self::point)
-            .collect();
+        let mut points = Vec::new();
+        self.read_points(&filter, Some(limit), |point| points.push(point))?;
         points.reverse();
         let estimate =
             if active.is_some() && points.last().is_some_and(|p| Some(p.session) == active) {
                 if total_points > points.len() {
-                    let filter = format!(" AND device={}", quote(device.unwrap_or_default()));
-                    predict(&self.points(&filter, since)?)
+                    let mut full = Vec::new();
+                    self.read_points(&filter, None, |point| full.push(point))?;
+                    predict(&full)
                 } else {
                     predict(&points)
                 }
@@ -994,32 +1011,20 @@ impl History {
              WHERE {filter} ORDER BY at,id"
         ))
         .map_err(csv_error)?;
-        let mut statement = ptr::null_mut();
-        if unsafe { sqlite3_prepare_v2(self.db, sql.as_ptr(), -1, &mut statement, ptr::null_mut()) }
-            != 0
-        {
-            return Err(self.error());
-        }
-        let statement = Statement(statement);
+        let mut statement = self.prepare(&sql)?;
         let mut output = BufWriter::new(file);
         write!(
             output,
             "\u{feff}Dispositivo,Nombre,Fuente,Sesión,Inicio UTC,Fin UTC,Tipo,Nivel,Cargando"
         )
         .map_err(csv_error)?;
-        loop {
-            match unsafe { sqlite3_step(statement.0) } {
-                100 => {
-                    output.write_all(b"\r\n").map_err(csv_error)?;
-                    for index in 0..9 {
-                        if index != 0 {
-                            output.write_all(b",").map_err(csv_error)?;
-                        }
-                        csv_cell(&mut output, statement.text(index)).map_err(csv_error)?;
-                    }
+        while self.next_row(&mut statement)? {
+            output.write_all(b"\r\n").map_err(csv_error)?;
+            for index in 0..9 {
+                if index != 0 {
+                    output.write_all(b",").map_err(csv_error)?;
                 }
-                101 => break,
-                _ => return Err(self.error()),
+                csv_cell(&mut output, statement.text(index)).map_err(csv_error)?;
             }
         }
         output.flush().map_err(csv_error)?;
@@ -1635,6 +1640,255 @@ mod tests {
     }
 
     #[test]
+    fn panel_view_limits_recent_rows_but_estimates_from_complete_active_history() {
+        let db = History::open(Path::new(":memory:")).unwrap();
+        let device = "device";
+        let completed_sessions = 3u64;
+        let completed_rows = 100u64;
+        let current_rows = 1250u64;
+        let current_start = 400_000u64;
+        let mut statement = String::from(
+            "INSERT INTO readings(id,device,name,source,session,at,until,kind,level,charging) VALUES",
+        );
+        let mut next_id = 1u64;
+        let mut push = |id: u64, session: u64, at: u64, until: u64, level: u8| {
+            if id > 1 {
+                statement.push(',');
+            }
+            statement.push_str(&format!(
+                "({id},'{device}','Device','ble',{session},{at},{until},'percent',{level},0)"
+            ));
+        };
+        for session in 1..=completed_sessions {
+            for index in 0..completed_rows {
+                let at = session * 100_000 + index * 300;
+                push(
+                    next_id,
+                    session,
+                    at,
+                    at + 295,
+                    (99 - index).try_into().unwrap(),
+                );
+                next_id += 1;
+            }
+        }
+        for index in 0..current_rows {
+            let level = match index {
+                50 => 88,
+                51 => 87,
+                index if index + 1 == current_rows => 80,
+                _ => 90,
+            };
+            let at = current_start + if index == 51 { 50 * 30 } else { index * 30 };
+            push(next_id, 4, at, at, level);
+            next_id += 1;
+        }
+        db.query(&statement).unwrap();
+
+        let total = completed_sessions * completed_rows + current_rows;
+        let view = db.panel_view(Some(device), 0, Some(4)).unwrap();
+        assert_eq!(view.total_points, total as usize);
+        assert_eq!(view.sessions, 4);
+        assert_eq!(
+            view.hours,
+            (completed_sessions * completed_rows * 295) as f64 / 3600.0
+        );
+        assert_eq!(view.points.len(), 1200);
+        assert!(view.points.iter().all(|point| point.session == 4));
+        assert_eq!(view.points[0].at, current_start + 50 * 30);
+        assert_eq!((view.points[0].level, view.points[1].level), (88, 87));
+        assert_eq!(view.points[1].at, view.points[0].at);
+        assert!(view.points.windows(2).all(|pair| pair[0].at <= pair[1].at));
+        let last = view.points.last().unwrap();
+        assert_eq!(last.at, current_start + (current_rows - 1) * 30);
+        assert_eq!(last.level, 80);
+
+        let filter = History::history_filter(Some(device), 0);
+        let mut full = Vec::new();
+        db.read_points(&filter, None, |point| full.push(point))
+            .unwrap();
+        assert_eq!(full.len(), total as usize);
+        let expected = predict(&full).unwrap();
+        let estimate = view.estimate.as_ref().unwrap();
+        assert_eq!(
+            (
+                estimate.low_minutes,
+                estimate.high_minutes,
+                estimate.cycles,
+                estimate.median_error_minutes,
+                estimate.interval_coverage,
+                estimate.evaluated,
+            ),
+            (
+                expected.low_minutes,
+                expected.high_minutes,
+                expected.cycles,
+                expected.median_error_minutes,
+                expected.interval_coverage,
+                expected.evaluated,
+            )
+        );
+        assert_eq!(
+            (
+                estimate.low_minutes,
+                estimate.high_minutes,
+                estimate.cycles,
+                estimate.target.as_str(),
+                estimate.evaluated,
+            ),
+            (350, 350, 3, "10 %", 0)
+        );
+
+        assert!(db
+            .panel_view(Some(device), 0, None)
+            .unwrap()
+            .estimate
+            .is_none());
+        assert!(db
+            .panel_view(Some(device), 0, Some(3))
+            .unwrap()
+            .estimate
+            .is_none());
+
+        let cutoff = current_start;
+        let limited = db.panel_view(Some(device), cutoff, Some(4)).unwrap();
+        assert_eq!(limited.total_points, current_rows as usize);
+        assert_eq!(limited.sessions, 1);
+        assert_eq!(limited.hours, 0.0);
+        assert_eq!(limited.points.len(), 1200);
+        assert_eq!(limited.points, view.points);
+        assert!(limited.estimate.is_none());
+
+        let later = current_start + 52 * 30;
+        let tail = db.panel_view(Some(device), later, Some(4)).unwrap();
+        assert_eq!(tail.total_points, (current_rows - 52) as usize);
+        assert_eq!(tail.points.len(), (current_rows - 52) as usize);
+        assert_eq!(tail.points[0].at, later);
+        assert_eq!(tail.points[0].level, 90);
+        assert!(tail.estimate.is_none());
+    }
+
+    #[test]
+    fn panel_filter_and_csv_preserve_quoted_identifiers_and_escape_formula_names() {
+        let dir = fixture_dir();
+        let db = History::open(Path::new(":memory:")).unwrap();
+        let id = "dev'1,\"x\"";
+        let name = "=SUM(\"x\")";
+        let quoted_id = quote(id);
+        let quoted_name = quote(name);
+        db.query(&format!(
+            "INSERT INTO readings VALUES
+             (1,{quoted_id},{quoted_name},'ble',1,100,120,'percent',75,0),
+             (2,'other','Other','ble',2,130,140,'percent',50,1)"
+        ))
+        .unwrap();
+        let before = db.query("SELECT * FROM readings ORDER BY id").unwrap();
+        let counts = db.storage_counts().unwrap();
+
+        let view = db.panel_view(Some(id), 0, None).unwrap();
+        assert_eq!(
+            view.devices,
+            [
+                (id.to_owned(), name.to_owned()),
+                ("other".to_owned(), "Other".to_owned())
+            ]
+        );
+        assert_eq!(
+            (view.total_points, view.sessions, view.points.len()),
+            (1, 1, 1)
+        );
+        let point = &view.points[0];
+        assert_eq!((point.device.as_str(), point.name.as_str()), (id, name));
+        assert_eq!(
+            (
+                point.source.as_str(),
+                point.session,
+                point.at,
+                point.until,
+                point.kind.as_str(),
+                point.level,
+                point.charging,
+            ),
+            ("ble", 1, 100, 120, "percent", 75, false)
+        );
+
+        let path = dir.join("readings.csv");
+        db.export_csv(Some(id), 0, &path).unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            csv,
+            "\u{feff}Dispositivo,Nombre,Fuente,Sesión,Inicio UTC,Fin UTC,Tipo,Nivel,Cargando\r\n\
+             \"dev'1,\"\"x\"\"\",\"'=SUM(\"\"x\"\")\",\"ble\",\"1\",\
+             \"1970-01-01T00:01:40.000Z\",\"1970-01-01T00:02:00.000Z\",\
+             \"percent\",\"75\",\"no\""
+        );
+        assert!(!csv.contains("Other"));
+        assert_eq!(
+            db.query("SELECT * FROM readings ORDER BY id").unwrap(),
+            before
+        );
+        let after = db.storage_counts().unwrap();
+        assert_eq!(
+            (after.readings, after.devices),
+            (counts.readings, counts.devices)
+        );
+        assert_eq!((after.readings, after.devices), (2, 2));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_or_failed_streams_finalize_statements_without_blocking_writers() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        let db = History::open(&path).unwrap();
+        db.query(
+            "INSERT INTO readings VALUES
+             (1,'device','Device','ble',1,100,120,'percent',75,0),
+             (2,'device','Device','ble',1,130,150,'percent',70,0)",
+        )
+        .unwrap();
+        db.query("PRAGMA journal_mode=DELETE").unwrap();
+        let writer = History::connect(&path, false).unwrap();
+
+        let mut empty = Vec::new();
+        db.read_points("device='missing'", None, |point| empty.push(point))
+            .unwrap();
+        assert!(empty.is_empty());
+        writer
+            .query("UPDATE readings SET level=71 WHERE id=1")
+            .unwrap();
+
+        let mut partial = Vec::new();
+        let error = db
+            .read_points(
+                "abs(CASE WHEN id=2 THEN (-9223372036854775807 - 1) ELSE 1 END)=1",
+                None,
+                |point| partial.push(point),
+            )
+            .unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].level, 71);
+        writer
+            .query("UPDATE readings SET level=72 WHERE id=2")
+            .unwrap();
+
+        assert!(db
+            .read_points("device='unterminated", None, |_| {})
+            .is_err());
+        writer
+            .query("UPDATE readings SET level=73 WHERE id=1")
+            .unwrap();
+        assert_eq!(
+            db.query("SELECT level FROM readings ORDER BY id").unwrap(),
+            [["73"], ["72"]]
+        );
+        drop(writer);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn training_quantiles_match_direct_sorting_with_ties() {
         let readings = [20.0, 10.0, 25.0, 10.0, 30.0, 20.0, 10.0, 33.0];
         let mut tree = TrainingQuantiles::new(&readings);
@@ -1844,6 +2098,124 @@ mod tests {
     }
 
     #[test]
+    fn card_series_matches_row_reference_for_empty_ids_repeats_cutoff_and_reload() {
+        let dir = fixture_dir();
+        let path = dir.join("history.sqlite3");
+        let mut db = History::open(&path).unwrap();
+        let mut headset = Device {
+            id: "headset'1".into(),
+            name: "Audífonos".into(),
+            category: "headset".into(),
+            connection: "wireless".into(),
+            source: "ble".into(),
+            level: Level::Percent(80),
+            charging: false,
+            at: 100,
+        };
+        let mut pad = Device {
+            id: "pad".into(),
+            name: "Mando".into(),
+            category: "controller".into(),
+            connection: "wireless".into(),
+            source: "xinput".into(),
+            level: Level::Tier(2),
+            charging: false,
+            at: 100,
+        };
+        for step in 0..120 {
+            headset.at = 100 + step * 30;
+            headset.level = Level::Percent(95 - (step / 4) as u8);
+            pad.at = headset.at;
+            db.record(&[headset.clone(), pad.clone()], headset.at, 90)
+                .unwrap();
+        }
+        db.query(
+            "INSERT INTO readings(id,device,name,source,session,at,until,kind,level,charging) VALUES
+             (9001,'extra''id','Extra','ble',900,900,999,'percent',71,0),
+             (9002,'extra''id','Extra','ble',900,1000,1000,'percent',70,0),
+             (9003,'extra''id','Extra','ble',900,1000,1000,'percent',69,0),
+             (9004,'extra''id','Extra','ble',900,1001,1001,'percent',68,1),
+             (9005,'other','Other','ble',901,1000,1000,'percent',60,0)",
+        )
+        .unwrap();
+        let extra = Device {
+            id: "extra'id".into(),
+            ..pad.clone()
+        };
+        let empty = Device {
+            id: "missing".into(),
+            ..pad.clone()
+        };
+        let devices = [headset.clone(), pad.clone(), extra.clone(), empty.clone()];
+        let ids = devices
+            .iter()
+            .map(|device| quote(&device.id))
+            .collect::<Vec<_>>()
+            .join(",");
+        let compare = |db: &History, reader: &History, since: u64| {
+            let mut expected = db.active_card_series(&devices);
+            let rows = db
+                .query(&format!(
+                    "SELECT device,name,source,session,at,until,kind,level,charging
+                 FROM readings WHERE until>={since} AND device IN ({ids}) ORDER BY at,id"
+                ))
+                .unwrap();
+            for point in rows
+                .iter()
+                .filter_map(|row| History::point(|col| &row[col as usize]))
+            {
+                if let Some(series) = expected.get_mut(&point.device) {
+                    series.points.push(point);
+                }
+            }
+            let mut actual = db.active_card_series(&devices);
+            reader.read_card_series(&mut actual, since).unwrap();
+            assert_eq!(actual.len(), expected.len());
+            for device in &devices {
+                let (actual_card, expected_card) = (&actual[&device.id], &expected[&device.id]);
+                assert_eq!(actual_card.active_session, expected_card.active_session);
+                assert_eq!(actual_card.points, expected_card.points);
+                assert_eq!(
+                    actual_card.battery_time(device),
+                    expected_card.battery_time(device)
+                );
+            }
+            actual
+        };
+        let mut empty_series = BTreeMap::new();
+        db.read_card_series(&mut empty_series, 0).unwrap();
+        assert!(empty_series.is_empty());
+        let reader = History::open_reader(&path).unwrap();
+        reader.begin_read().unwrap();
+        let full = compare(&db, &reader, 0);
+        assert!(full[&headset.id].battery_time(&headset).is_some());
+        assert!(full[&empty.id].points.is_empty());
+        assert_eq!(full[&extra.id].points.len(), 4);
+        let cutoff = compare(&db, &reader, 1000);
+        assert_eq!(
+            cutoff[&extra.id]
+                .points
+                .iter()
+                .map(|p| p.level)
+                .collect::<Vec<_>>(),
+            [70, 69, 68]
+        );
+        let later = compare(&db, &reader, 5000);
+        assert!(later[&headset.id].points.is_empty());
+        assert!(later[&extra.id].points.is_empty());
+        drop(reader);
+        drop(db);
+
+        let db = History::open(&path).unwrap();
+        let reader = History::open_reader(&path).unwrap();
+        reader.begin_read().unwrap();
+        compare(&db, &reader, 0);
+        drop(reader);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn battery_history_accepts_external_strings_with_nul_bytes() {
         let mut db = History::open(Path::new(":memory:")).unwrap();
         let device = Device {
@@ -2003,6 +2375,103 @@ mod tests {
         db.clear(None).unwrap();
         assert!(db.latest_devices().unwrap().is_empty());
         assert_eq!(db.known_devices().unwrap(), vec![device]);
+    }
+
+    #[test]
+    fn legacy_backup_without_navigation_fields_restores_defaults_and_preserves_retention_language()
+    {
+        use crate::domain::{DeviceOptions, Navigation};
+        let dir = tempfile::tempdir().unwrap();
+        let backup_path = dir.path().join("legacy.sqlite3");
+        let target_path = dir.path().join("history.sqlite3");
+        let at = 1_700_000_000;
+        let old_settings = Settings {
+            retention: 180,
+            language: crate::i18n::Preference::En,
+            ..Settings::default()
+        };
+        let mut old_json = serde_json::to_value(&old_settings).unwrap();
+        {
+            let fields = old_json.as_object_mut().unwrap();
+            assert!(fields.remove("navigation").is_some());
+            assert!(fields.remove("rail_expanded").is_some());
+            fields.insert(
+                "devices".into(),
+                serde_json::json!({
+                    "legacy:mouse": DeviceOptions {
+                        alias: "Alias heredado".into(),
+                        hidden: true,
+                        ..DeviceOptions::default()
+                    }
+                }),
+            );
+        }
+        let old_json = serde_json::to_string(&old_json).unwrap();
+        assert!(!old_json.contains("navigation"));
+        assert!(!old_json.contains("rail_expanded"));
+        let device = Device {
+            id: "legacy:mouse".into(),
+            name: "Legacy mouse".into(),
+            category: "mouse".into(),
+            source: "ble".into(),
+            connection: "wireless".into(),
+            level: Level::Percent(67),
+            charging: false,
+            at,
+        };
+        {
+            let mut legacy = History::open(&backup_path).unwrap();
+            legacy.remember_device(&KnownDevice::from(&device)).unwrap();
+            legacy.record(std::slice::from_ref(&device), at, 0).unwrap();
+            legacy
+                .query(&format!(
+                    "INSERT OR REPLACE INTO preferences VALUES (1,{})",
+                    quote(&old_json)
+                ))
+                .unwrap();
+        }
+        assert!(History::validate_backup(&backup_path).is_ok());
+        let loaded = History::open_reader(&backup_path)
+            .unwrap()
+            .load_preferences()
+            .unwrap()
+            .unwrap();
+        loaded.validate().unwrap();
+        assert_eq!(loaded.navigation, Navigation::Dock);
+        assert!(!loaded.rail_expanded);
+        assert_eq!(loaded.retention, 180);
+        assert_eq!(loaded.language, crate::i18n::Preference::En);
+        assert_eq!(loaded.devices["legacy:mouse"].alias, "Alias heredado");
+        assert!(loaded.devices["legacy:mouse"].hidden);
+
+        let previous_target = Settings {
+            navigation: Navigation::Rail,
+            rail_expanded: true,
+            retention: 90,
+            language: crate::i18n::Preference::Es,
+            ..Settings::default()
+        };
+        {
+            let target = History::open(&target_path).unwrap();
+            target.save_preferences(&previous_target).unwrap();
+        }
+        {
+            let mut target = History::open(&target_path).unwrap();
+            target.restore(&backup_path, Some(&loaded)).unwrap();
+        }
+        let reopened = History::open(&target_path).unwrap();
+        let saved = reopened.load_preferences().unwrap().unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.navigation, Navigation::Dock);
+        assert!(!saved.rail_expanded);
+        assert_eq!(saved.retention, 180);
+        assert_eq!(saved.language, crate::i18n::Preference::En);
+        assert_eq!(saved.devices["legacy:mouse"].alias, "Alias heredado");
+        assert!(saved.devices["legacy:mouse"].hidden);
+        let view = reopened.panel_view(None, 0, None).unwrap();
+        assert_eq!((view.total_points, view.sessions), (1, 1));
+        assert_eq!(view.points[0].name, "Legacy mouse");
+        assert_eq!(view.points[0].level, 67);
     }
 
     #[test]

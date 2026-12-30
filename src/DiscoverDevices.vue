@@ -7,9 +7,9 @@ import {t} from './i18n.js'
 import {kinds,levelText} from './model.js'
 import Segmented from './Segmented.vue'
 import {method} from './readingSource.js'
-import {discoveryGroups,matchesDiscovery,transportGroup} from './discovery.js'
+import {matchesDiscovery,transportGroup} from './discovery.js'
 
-const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean})
+const props=defineProps({snapshot:Object,settings:Object,ready:Boolean,searching:Boolean,searched:Boolean,native:Boolean,groups:{type:Object,required:true}})
 const emit=defineEmits(['search','add','add-all','review','history','bluetooth','error'])
 const scenario=computed(()=>import.meta.env.DEV && props.snapshot.discovery_review ? {
   label:t('discover.review_label'),value:props.snapshot.discovery_scene,
@@ -19,10 +19,9 @@ const scenario=computed(()=>import.meta.env.DEV && props.snapshot.discovery_revi
     catch(error){emit('error',error)}
   },
 } : null)
-const groups=computed(()=>discoveryGroups(props.snapshot,props.settings))
 const filter=ref('all'), query=ref('')
 const rawGroups=computed(()=>{
-  const {compatible,other,registered}=groups.value
+  const {compatible,other,registered}=props.groups
   return [
     ['compatible',compatible.filter(d=>!d.hidden)],
     ['configuration',other.filter(d=>d.calibration && !d.hidden && d.level!=='wired')],
@@ -37,7 +36,14 @@ const filterOptions=computed(()=>{
     .map(id=>[id,t('redesign.filter.'+id)])
 })
 watch(filterOptions,options=>{if(!options.some(([id])=>id===filter.value))filter.value='all'})
-const visibleGroups=computed(()=>rawGroups.value.map(([id,rows])=>[id,rows.filter(d=>matchesDiscovery(d,filter.value,query.value,[deviceName(d),method(d),kinds.value[d.category]]))]).filter(([,rows])=>rows.length))
+const visibleGroups=computed(()=>rawGroups.value.map(([id,rows])=>[id,rows.filter(d=>{
+  const q=query.value.trim()
+  return matchesDiscovery(d,filter.value,q,q ? [deviceName(d),method(d),kinds.value[d.category]] : [])
+})]).filter(([,rows])=>rows.length))
+const addableVisible=computed(()=>{
+  const q=query.value.trim()
+  return props.groups.addable.filter(d=>matchesDiscovery(d,filter.value,q,q ? [deviceName(d),method(d),kinds.value[d.category]] : []))
+})
 const empty=computed(()=>props.ready && props.searched && !props.searching && !rawGroups.value.slice(0,4).some(([,rows])=>rows.length))
 function deviceName(device){
   const alias=props.settings.devices[device.id]?.alias
@@ -92,8 +98,8 @@ function status(device){
     <section v-for="[kind,devices] of visibleGroups" :key="kind" class="discover-category" :aria-labelledby="'found-'+kind">
       <div class="discover-heading">
         <h2 :id="'found-'+kind" class="group-label">{{t(kind==='registered'?'discover.registered':'discover.group.'+kind)}} <small>{{devices.length}}</small></h2>
-        <button v-if="kind==='compatible' && groups.addable.length>1" :disabled="!ready || searching"
-          @click="$emit('add-all',groups.addable)">{{t('discover.add_all',{count:groups.addable.length})}}</button>
+        <button v-if="kind==='compatible' && addableVisible.length>1" :disabled="!ready || searching"
+          @click="$emit('add-all',addableVisible)">{{t('discover.add_all',{count:addableVisible.length})}}</button>
       </div>
       <div class="card discover-list" :class="{'discovery-registered':kind==='registered'}">
       <div v-for="device in devices" :key="device.id" class="discover-row">

@@ -412,23 +412,6 @@ fn icon(context: &cairo::Context, kind: &str, color: u32, x: f64, y: f64, size: 
     });
 }
 
-fn label(row: &Row) -> String {
-    let prefix = if row.charging {
-        "⚡"
-    } else if row.low {
-        "!"
-    } else {
-        ""
-    };
-    match row.level {
-        crate::domain::Level::Percent(n) => format!("{prefix}{n}%"),
-        crate::domain::Level::Tier(n) => {
-            format!("{prefix}≈{}%", [5, 35, 65, 100][usize::from(n.min(3))])
-        }
-        _ => "↕".into(),
-    }
-}
-
 fn width(context: &cairo::Context, text: &str) -> f64 {
     context
         .text_extents(text)
@@ -465,6 +448,7 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
     let w = f64::from(width_px) / paint.cols.max(1) as f64;
     let h = f64::from(height_px) / rows as f64;
     let zoom = f64::from(paint.size) / 100.0;
+    let charge = crate::hud_runtime::charge_style(paint.style);
     let alpha = if paint.transparency {
         f64::from(paint.opacity) / 100.0
     } else {
@@ -495,15 +479,26 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             let _ = context.fill();
         }
         context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size((16.0 * zoom).min(h * 0.56));
+        let label_font = if paint.style == 2 {
+            charge.font * zoom
+        } else {
+            16.0 * zoom
+        }
+        .min(h * 0.56);
+        context.set_font_size(label_font);
         let detailed = paint.style == 1 && h >= 48.0 * zoom;
         let center = if detailed {
             y + 20.0 * zoom
         } else {
             y + h * 0.5
         };
-        let baseline = center + 5.0 * zoom;
-        let inset = 10.0 * zoom;
+        let baseline = center
+            + if paint.style == 2 {
+                label_font * 0.3125
+            } else {
+                5.0 * zoom
+            };
+        let inset = charge.inset * zoom;
         let Some(row) = paint.rows.get(index) else {
             let content = if paint.extra > 0 {
                 format!("+{}", paint.extra)
@@ -520,11 +515,11 @@ fn render(context: &cairo::Context, paint: &Paint, width_px: i32, height_px: i32
             );
             continue;
         };
-        let value = label(row);
+        let value = crate::hud_runtime::charge_label(&row.level, row.charging, row.low);
         let status = width(context, &value);
-        let icon_size = (25.0 * zoom).min(h - 4.0);
-        let gap = 7.0 * zoom;
-        let mic_size = 18.0 * zoom;
+        let icon_size = (charge.icon * zoom).min(h - 4.0);
+        let gap = charge.gap * zoom;
+        let mic_size = charge.mic * zoom;
         let mic_space = if row.mic_muted.is_some() {
             mic_size + gap
         } else {

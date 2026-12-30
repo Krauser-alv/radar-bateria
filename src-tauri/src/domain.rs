@@ -15,7 +15,7 @@ impl Level {
     }
     pub fn score(&self) -> u8 {
         match self {
-            Self::Tier(n) => [0, 33, 66, 100][usize::from((*n).min(3))],
+            Self::Tier(n) => [5, 35, 65, 100][usize::from((*n).min(3))],
             Self::Percent(n) => *n,
             _ => 255,
         }
@@ -49,6 +49,18 @@ impl From<&Device> for KnownDevice {
             category: device.category.clone(),
         }
     }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn merge_by_id(mut pads: Vec<Device>, other: &[Device]) -> Vec<Device> {
+    let mut seen = BTreeSet::new();
+    pads.retain(|d| seen.insert(d.id.clone()));
+    for device in other {
+        if seen.insert(device.id.clone()) {
+            pads.push(device.clone());
+        }
+    }
+    pads
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -259,7 +271,8 @@ impl Profile {
 #[serde(rename_all = "snake_case")]
 pub enum Palette {
     #[default]
-    Emerald,
+    #[serde(alias = "emerald")]
+    Titanium,
     Blue,
     Violet,
 }
@@ -295,7 +308,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            palette: Palette::Emerald,
+            palette: Palette::Titanium,
             icon: AppIcon::Bolt,
             surface: Surface::Solid,
             glass_intensity: 50,
@@ -313,11 +326,21 @@ impl Appearance {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Navigation {
+    #[default]
+    Dock,
+    Rail,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     #[serde(default = "Appearance::legacy")]
     pub appearance: Appearance,
+    pub navigation: Navigation,
+    pub rail_expanded: bool,
     pub check_updates: bool,
     pub update_prompt_seen: bool,
     pub language: crate::i18n::Preference,
@@ -356,6 +379,8 @@ impl Default for Settings {
         Self {
             version: 4,
             appearance: Appearance::default(),
+            navigation: Navigation::Dock,
+            rail_expanded: false,
             check_updates: true,
             update_prompt_seen: true,
             language: crate::i18n::Preference::default(),
@@ -791,10 +816,37 @@ mod redesign_appearance_matrix {
     use super::*;
 
     #[test]
+    fn settings_json_emerald_roundtrip_to_titanium() {
+        let mut original = Settings {
+            appearance: Appearance {
+                palette: Palette::Titanium,
+                icon: AppIcon::Hex,
+                surface: Surface::Glass,
+                glass_intensity: 77,
+                hud_glass: true,
+            },
+            check_updates: false,
+            compact_cards: true,
+            poll_secs: 45,
+            ..Settings::default()
+        };
+        original.profiles[0].name = "Custom".into();
+
+        let expected = serde_json::to_value(&original).unwrap();
+        assert_eq!(expected["appearance"]["palette"], "titanium");
+        let mut legacy = expected.clone();
+        legacy["appearance"]["palette"] = serde_json::json!("emerald");
+
+        let migrated: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(migrated.appearance.palette, Palette::Titanium);
+        assert_eq!(serde_json::to_value(migrated).unwrap(), expected);
+    }
+
+    #[test]
     fn appearance_round_trips_without_changing_existing_preferences() {
         let mut original = Settings::default();
         original.check_updates = false;
-        assert_eq!(original.appearance.palette, Palette::Emerald);
+        assert_eq!(original.appearance.palette, Palette::Titanium);
         let mut old = serde_json::to_value(&original).unwrap();
         old.as_object_mut().unwrap().remove("appearance");
         let migrated: Settings = serde_json::from_value(old.clone()).unwrap();
@@ -802,7 +854,7 @@ mod redesign_appearance_matrix {
         let mut restored = serde_json::to_value(migrated).unwrap();
         restored.as_object_mut().unwrap().remove("appearance");
         assert_eq!(restored, old);
-        for palette in [Palette::Emerald, Palette::Blue, Palette::Violet] {
+        for palette in [Palette::Titanium, Palette::Blue, Palette::Violet] {
             for icon in [AppIcon::Bolt, AppIcon::Rings, AppIcon::Sweep, AppIcon::Hex] {
                 for surface in [Surface::Solid, Surface::Glass] {
                     for hud_glass in [true, false] {
@@ -825,5 +877,102 @@ mod redesign_appearance_matrix {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+    use crate::i18n::Preference;
+
+    #[test]
+    fn prior_settings_default_to_dock_and_preserve_other_preferences() {
+        let mut prior = Settings::default();
+        prior.appearance.palette = Palette::Blue;
+        prior.appearance.icon = AppIcon::Hex;
+        prior.appearance.surface = Surface::Glass;
+        prior.profiles[0].name = "Trabajo".into();
+        prior.profiles[0].size = 125;
+        prior.profiles[0].theme.accent = "#123456".into();
+        prior.shortcut = "Ctrl+Shift+R".into();
+        prior.devices.insert(
+            "xinput:0".into(),
+            DeviceOptions {
+                alias: "Mando".into(),
+                hidden: true,
+                ..DeviceOptions::default()
+            },
+        );
+        prior.retention = 90;
+        prior.language = Preference::En;
+
+        let mut old = serde_json::to_value(&prior).unwrap();
+        let fields = old.as_object_mut().unwrap();
+        assert!(fields.remove("navigation").is_some());
+        assert!(fields.remove("rail_expanded").is_some());
+        assert!(old["appearance"].get("navigation").is_none());
+
+        let decoded: Settings = serde_json::from_value(old.clone()).unwrap();
+        decoded.validate().unwrap();
+        assert_eq!(decoded.navigation, Navigation::Dock);
+        assert!(!decoded.rail_expanded);
+        assert_eq!(decoded.appearance, prior.appearance);
+        assert_eq!(decoded.profiles[0].name, "Trabajo");
+        assert_eq!(decoded.profiles[0].size, 125);
+        assert_eq!(decoded.profiles[0].theme.accent, "#123456");
+        assert_eq!(decoded.shortcut, "Ctrl+Shift+R");
+        assert_eq!(decoded.devices["xinput:0"].alias, "Mando");
+        assert!(decoded.devices["xinput:0"].hidden);
+        assert_eq!(decoded.retention, 90);
+        assert_eq!(decoded.language, Preference::En);
+        assert_eq!(
+            serde_json::to_value(&decoded.profiles).unwrap(),
+            old["profiles"]
+        );
+        assert_eq!(
+            serde_json::to_value(&decoded.devices).unwrap(),
+            old["devices"]
+        );
+
+        let restored = serde_json::to_value(&decoded).unwrap();
+        assert_eq!(restored["navigation"], "dock");
+        assert_eq!(restored["rail_expanded"], false);
+        assert!(restored["appearance"].get("navigation").is_none());
+    }
+
+    #[test]
+    fn navigation_styles_and_expansion_round_trip_and_reject_unknown_values() {
+        let base = Settings::default();
+        assert_eq!(base.navigation, Navigation::Dock);
+        assert!(!base.rail_expanded);
+        for (navigation, encoded_name) in [(Navigation::Dock, "dock"), (Navigation::Rail, "rail")] {
+            for expanded in [false, true] {
+                let mut settings = base.clone();
+                settings.navigation = navigation;
+                settings.rail_expanded = expanded;
+                let encoded = serde_json::to_value(&settings).unwrap();
+                assert_eq!(encoded["navigation"], encoded_name);
+                assert_eq!(encoded["rail_expanded"], expanded);
+                assert!(encoded["appearance"].get("navigation").is_none());
+                assert!(encoded["appearance"].get("rail_expanded").is_none());
+                let decoded: Settings = serde_json::from_value(encoded.clone()).unwrap();
+                decoded.validate().unwrap();
+                assert_eq!(decoded.navigation, navigation);
+                assert_eq!(decoded.rail_expanded, expanded);
+                assert_eq!(serde_json::to_value(decoded).unwrap(), encoded);
+            }
+        }
+
+        let mut unknown = serde_json::to_value(&base).unwrap();
+        unknown["navigation"] = "top".into();
+        assert!(serde_json::from_value::<Settings>(unknown).is_err());
+
+        let mut misplaced = serde_json::to_value(&base).unwrap();
+        misplaced["appearance"]["navigation"] = "rail".into();
+        assert!(serde_json::from_value::<Settings>(misplaced).is_err());
+
+        let mut extra = serde_json::to_value(base).unwrap();
+        extra["navigation_style"] = "rail".into();
+        assert!(serde_json::from_value::<Settings>(extra).is_err());
     }
 }

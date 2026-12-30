@@ -5,7 +5,8 @@ import {computed} from 'vue'
 import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} from 'lucide-vue-next'
 import MicStatus from './MicStatus.vue'
 import DeviceIconPicker from './DeviceIconPicker.vue'
-import {displayName,labels,levelText,tone} from './model.js'
+import {chargeScore,displayName,kinds,labels,levelText,tone} from './model.js'
+import {formatDuration} from './formatDuration.js'
 
 const props=defineProps({
   micMuted:{type:Boolean,default:null},device:Object,options:Object,readingAge:String,lastSeen:String,chart:Object,historyUnavailable:String,
@@ -15,12 +16,8 @@ const props=defineProps({
 defineEmits(['option','open-history','open-health','manual-level','battery-mode','move','threshold'])
 
 const name=computed(()=>displayName(props.device,props.options))
-const chargeWidth=computed(()=>{
-  const level=props.device.level
-  if(typeof level?.percent==='number') return level.percent
-  if(typeof level?.tier==='number') return (level.tier+1)*25
-  return 0
-})
+const deviceMethod=computed(()=>method(props.device) || (props.device.offline?kinds.value[props.device.category]:''))
+const lastReading=computed(()=>props.device.offline && props.lastSeen?t('redesign.last_seen',{date:props.lastSeen}):'')
 const status=computed(()=>{
   if(props.device.offline || props.device.category==='internal' || props.device.source==='manual' || props.device.charging)return ''
   const level=props.device.level
@@ -31,7 +28,7 @@ const runtimeLabel=computed(()=>{
   const level=props.device.level
   if(level?.percent<=10 || level?.tier===0) return t('ui.bateria_en_reserva')
   if(!runtime.value) return props.historyEnabled?t('ui.calculando_autonomia'):t('ui.historial_desactivado')
-  const low=duration(runtime.value.low_minutes), high=duration(runtime.value.high_minutes)
+  const low=formatDuration(runtime.value.low_minutes), high=formatDuration(runtime.value.high_minutes)
   return '≈ '+(low===high?low:low+' – '+high)
 })
 const sparkline=computed(()=>{
@@ -39,13 +36,6 @@ const sparkline=computed(()=>{
   return values?.length>1?values.map((value,index)=>index*200/(values.length-1)+','+(26-value*.24)).join(' '):''
 })
 
-function duration(minutes){
-  if(minutes<=0) return '<1 min'
-  const days=Math.floor(minutes/1440),hours=Math.floor(minutes/60)%24
-  if(days) return hours?days+' d '+hours+' h':days+' d'
-  if(hours) return minutes%60?hours+' h '+minutes%60+' min':hours+' h'
-  return minutes+' min'
-}
 </script>
 
 <template>
@@ -53,8 +43,11 @@ function duration(minutes){
     <summary class="device-card-summary">
       <span class="card-title">
         <DeviceIconPicker :device="device" :name="name" :model-value="options.icon" @update:model-value="$emit('option','icon',$event)"/>
-        <span class="device-identity"><strong>{{name}}</strong>
-          <small v-if="method(device) || status || lastSeen && device.offline">{{method(device)}}<template v-if="status">{{method(device)?' · ':''}}<span class="device-battery-status">{{status}}</span></template><template v-if="lastSeen && device.offline">{{method(device)?' · ':''}}{{t('redesign.last_seen',{date:lastSeen})}}</template></small>
+        <span class="device-identity">
+          <strong :title="name">{{name}}</strong>
+          <small v-if="deviceMethod || status || lastReading">
+            <span v-if="deviceMethod" :class="{'method-with-status':status}">{{deviceMethod}}{{status || lastReading?' · ':''}}</span><span v-if="status" class="device-battery-status">{{status}}</span><template v-else>{{lastReading}}</template>
+          </small>
         </span>
         <span class="device-more" aria-hidden="true"><ChevronDown :size="16"/></span>
       </span>
@@ -68,7 +61,7 @@ function duration(minutes){
         <small v-else-if="device.level==='unknown'">{{device.connection==='usb_receiver'?t('discover.receiver'):t('ui.sin_lectura_reciente')}}</small>
         <small v-else>{{readingAge}}</small>
       </div>
-      <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeWidth+'%'}"></span></div>
+      <div v-if="device.level?.percent!==undefined || device.level?.tier!==undefined" class="charge-track" aria-hidden="true"><span :style="{width:chargeScore(device.level)+'%'}"></span></div>
       <div v-if="!device.offline && !device.charging && device.level!=='wired' && device.level!=='unknown' && device.source!=='manual' && device.source!=='internal'" class="device-runtime" :class="{'has-runtime':runtime}"
         :title="runtime && (runtime.recent?t('ui.estimacion_segun_la_descarga_reciente'):t('ui.estimacion_segun_varios_ciclos_de_descarga'))">
         <Clock3 :size="14" aria-hidden="true"/>

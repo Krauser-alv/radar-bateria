@@ -104,3 +104,43 @@ test('Linux UPower readings exclude hidden, duplicate HID and internal devices f
   prefs.tracked.push(keyboard.id,headset.id)
   assert.deepEqual(discoveryGroups(snapshot,prefs).addable,[])
 })
+
+test('empty query returns all matching devices regardless of filter',()=>{
+  const device=row('pad','xinput','usb')
+  assert.equal(matchesDiscovery(device,'all','',[]),true)
+  assert.equal(matchesDiscovery(device,'all','   ',[]),true)
+  assert.equal(matchesDiscovery(device,'xinput','',[]),true)
+})
+
+test('USB filter matches only USB transport devices',()=>{
+  const usb=row('u1','hid','usb')
+  const bt=row('b1','ble','bluetooth')
+  const xin=row('x1','xinput','wireless')
+  assert.equal(matchesDiscovery(usb,'usb','',[]),true)
+  assert.equal(matchesDiscovery(bt,'usb','',[]),false)
+  assert.equal(matchesDiscovery(xin,'usb','',[]),false)
+})
+
+test('Bluetooth filter matches only Bluetooth transport devices',()=>{
+  const usb=row('u1','hid','usb')
+  const bt=row('b1','ble','bluetooth')
+  const xin=row('x1','xinput','wireless')
+  assert.equal(matchesDiscovery(usb,'bluetooth','',[]),false)
+  assert.equal(matchesDiscovery(bt,'bluetooth','',[]),true)
+  assert.equal(matchesDiscovery(xin,'bluetooth','',[]),false)
+})
+
+test('accent normalization matches query with and without diacritics',()=>{
+  const device={...row('p1','hid','usb'),name:'Estudio Águja'}
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',[]),true)
+  assert.equal(matchesDiscovery(device,'all','Estudio Águja',[]),true)
+  assert.equal(matchesDiscovery(device,'all','estudio aguja',[]),true)
+})
+
+test('hidden devices are preserved in groups and can be shown',()=>{
+  const mouse=row('m1','hid','usb',{percent:50})
+  const snapshot={devices:[mouse],known_devices:[]}
+  const hidden=discoveryGroups(snapshot,settings([mouse.id],{[mouse.id]:{hidden:true}}))
+  assert.ok(hidden.compatible[0].hidden)
+  assert.equal(hidden.compatible[0].id,mouse.id)
+})

@@ -28,20 +28,28 @@ test('catalogs have matching keys, non-empty translations and identical paramete
   }
 })
 
-test('selecting system or manual languages updates translations and locale immediately',()=>{
+test('pending device counts use the correct form in the shortcut and sidebar',()=>{
   try{
-    assert.equal(supportedLanguage('en-GB'),'en')
-    assert.equal(supportedLanguage('fr-CA'),'es')
-    setLanguage('system','en-US')
-    assert.equal(language.value,'en')
-    assert.equal(regionalLocale.value,'en-US')
-    assert.equal(levelText({tier:0}),'Critical')
-    setLanguage('es','en-GB')
-    assert.equal(levelText({tier:0}),'Crítica')
-    assert.equal(regionalLocale.value,'es-MX')
-    setLanguage('en','es-MX')
-    assert.equal(t('ui.sin_lectura'),'No reading')
+    setLanguage('es','es')
+    assert.equal(plural('redesign.pending',1),'1 dispositivo por añadir')
+    assert.equal(plural('redesign.pending',2),'2 dispositivos por añadir')
+    setLanguage('en','en')
+    assert.equal(plural('redesign.pending',1),'1 device to add')
+    assert.equal(plural('redesign.pending',2),'2 devices to add')
   }finally{setLanguage('es','es')}
+})
+
+test('static t and plural calls resolve in both catalogs with parameters',()=>{
+  const has=key=>(Object.hasOwn(es,key) || Object.hasOwn(reviewEs,key)) && (Object.hasOwn(en,key) || Object.hasOwn(reviewEn,key));
+  for(const entry of readdirSync(new URL('../src/',import.meta.url))){
+    if(!/\.(vue|js)$/.test(entry))continue;
+    const content=readFileSync(new URL('../src/'+entry,import.meta.url),'utf8');
+    const keys=[];
+    for(const match of content.matchAll(/\bt\(\s*'([^']+)'\s*(?=[,)])/g)) keys.push([match[1],'t']);
+    for(const match of content.matchAll(/\bplural\(\s*'([^']+)'\s*[,)]/g)) for(const suffix of ['.one','.other']) keys.push([match[1]+suffix,'plural']);
+    for(const match of content.matchAll(/\bt\(\s*[^()]*?\?\s*'([^']+)'\s*:\s*'([^']+)'\s*(?:,[^()]*)?\)/g)){keys.push([match[1],'t']);keys.push([match[2],'t']);}
+    for(const [key] of keys) assert.ok(has(key),entry+': '+key);
+  }
 })
 
 test('parameters, singular/plural, fallback and external names are preserved',()=>{

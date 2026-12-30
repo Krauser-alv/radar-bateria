@@ -618,15 +618,7 @@ fn premultiply(rgb: u32, alpha: u32) -> u32 {
 
 fn level_text(level: &Level) -> String {
     match level {
-        Level::Tier(n) => [
-            crate::i18n::tr("ui.critica"),
-            crate::i18n::tr("ui.baja"),
-            crate::i18n::tr("ui.media"),
-            crate::i18n::tr("ui.completa"),
-        ]
-        .get(*n as usize)
-        .unwrap_or(&crate::i18n::tr("ui.sin_lectura"))
-        .to_string(),
+        Level::Tier(n) => crate::hud_runtime::tier_label(*n).into(),
         Level::Percent(n) => format!("{n} %"),
         Level::Wired => crate::i18n::tr("ui.por_cable").into(),
         Level::Unknown => crate::i18n::tr("ui.sin_lectura").into(),
@@ -635,9 +627,10 @@ fn level_text(level: &Level) -> String {
 
 fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
     let colors = paint.palette;
+    let charge = crate::hud_runtime::charge_style(paint.style);
 
     let name = Font::new("Segoe UI", paint.px(16.0), FW_SEMIBOLD)?;
-    let strong = Font::new("Segoe UI", paint.px(15.0), FW_BOLD)?;
+    let strong = Font::new("Segoe UI", paint.px(charge.font), FW_BOLD)?;
     let small = Font::new("Segoe UI", paint.px(11.0), FW_SEMIBOLD)?;
     let width = canvas.width;
     let height = canvas.height;
@@ -688,7 +681,7 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             },
         );
         shapes.push(shape);
-        let text = inset(b, paint.px(10.0));
+        let text = inset(b, paint.px(charge.inset));
         let Some(row) = row else {
             canvas.text(
                 &strong,
@@ -699,24 +692,11 @@ fn render(canvas: &mut Canvas, paint: &Paint) -> io::Result<()> {
             );
             continue;
         };
-        let icon_size = paint.px(25.0).min((b.bottom - b.top - 4).max(0));
-        let caption = if row.charging {
-            "⚡"
-        } else if row.low {
-            "!"
-        } else {
-            ""
-        };
-        let label = match row.level {
-            Level::Percent(level) => format!("{caption}{level}%"),
-            Level::Tier(tier) => {
-                format!("{caption}≈{}%", [5, 35, 65, 100][usize::from(tier.min(3))])
-            }
-            _ => "↕".into(),
-        };
-        let gap = paint.px(7.0);
+        let icon_size = paint.px(charge.icon).min((b.bottom - b.top - 4).max(0));
+        let label = crate::hud_runtime::charge_label(&row.level, row.charging, row.low);
+        let gap = paint.px(charge.gap);
         let status = canvas.text_width(&strong, &label);
-        let mic_size = paint.px(18.0);
+        let mic_size = paint.px(charge.mic);
         let mic_space = if row.mic_muted.is_some() {
             mic_size + gap
         } else {
@@ -913,6 +893,78 @@ mod tests {
             canvas.text_width(&name, "Xbox Wireless Controller") + canvas.text_width(&value, "74%")
                 <= available
         );
+    }
+
+    #[test]
+    fn charge_labels_fit_every_style_size_mic_state_and_language() {
+        let canvas = Canvas::new(10, 10).unwrap();
+        let screen = crate::geometry::Screen {
+            id: "s".into(),
+            name: "s".into(),
+            work: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1080,
+            },
+            scale: 1.0,
+            primary: true,
+        };
+        for style in [0u8, 1, 2] {
+            let charge = crate::hud_runtime::charge_style(style);
+            for size in [80u8, 100, 125, 150] {
+                let zoom = f64::from(size) / 100.0;
+                let px = |v: f64| (v * zoom).round().max(1.0) as i32;
+                let font = Font::new("Segoe UI", px(charge.font), FW_BOLD).unwrap();
+                for has_mic in [false, true] {
+                    let profile = crate::domain::Profile {
+                        style,
+                        size,
+                        ..Default::default()
+                    };
+                    let layout = crate::geometry::layout(&screen, &profile, 1, has_mic);
+                    let cell = layout.width as i32;
+                    let height = layout.height as i32;
+                    let gap = px(1.0).min((cell.min(height) - 1) / 2).max(0);
+                    let b_height = height - 2 * gap;
+                    let text_width = cell - 2 * gap - 2 * px(charge.inset);
+                    let icon = px(charge.icon).min((b_height - 4).max(0));
+                    let between = px(charge.gap);
+                    let mic_space = if has_mic { px(charge.mic) + between } else { 0 };
+                    let available = text_width - icon - between - mic_space;
+                    assert!(
+                        available > 0,
+                        "no room for label: style={style} size={size} mic={has_mic}"
+                    );
+                    for tier in 0..=3u8 {
+                        for english in [false, true] {
+                            let key = match tier {
+                                0 => "ui.critica",
+                                1 => "ui.baja",
+                                2 => "ui.media",
+                                _ => "ui.completa",
+                            };
+                            let base = crate::i18n::translate(key, english);
+                            for prefix in ["", "!", "⚡"] {
+                                let label = format!("{prefix}{base}");
+                                let needed = canvas.text_width(&font, &label);
+                                assert!(
+                                    needed <= available,
+                                    "label {label:?} needs {needed}px but only {available}px fit \
+                                     (style={style} size={size} mic={has_mic} english={english})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

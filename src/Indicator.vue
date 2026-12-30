@@ -3,30 +3,26 @@ import {t,plural} from './i18n.js'
 import {computed} from 'vue'
 import MicStatus from './MicStatus.vue'
 import DeviceIcon from './DeviceIcon.vue'
-import {levelText,tone} from './model.js'
+import {chargeScore,levelText,tone} from './model.js'
+import {formatDuration} from './formatDuration.js'
 const props=defineProps({rows:{type:Array,default:()=>[]},profile:Object,layout:Object,extra:{type:Number,default:0},opacity:{type:Number,default:100}})
 const styles=computed(()=>({
   '--widget-zoom':props.profile.size/100,
   opacity:props.opacity/100,
   ...(props.layout ? {gridTemplateColumns:'repeat('+props.layout.cols+', minmax(0, 1fr))'} : {}),
 }))
-function charge(row){return row.level?.percent ?? [5,35,65,100][row.level?.tier] ?? 0}
-function duration(minutes){
-  if(minutes<1)return '<1 min'
-  if(minutes<60)return minutes+' min'
-  return Math.floor(minutes/60)+' h'+(minutes%60?' '+minutes%60+' min':'')
-}
+const charge=row=>chargeScore(row.level) ?? 0
 function runtime(row){
   if(row.charging)return t('ui.cargando_2')
   const estimate=row.runtime
   if(!estimate)return t('redesign.hud_calculating')
-  const low=duration(estimate.low_minutes),high=duration(estimate.high_minutes)
+  const low=formatDuration(estimate.low_minutes,false),high=formatDuration(estimate.high_minutes,false)
   return '≈ '+(low===high?low:low+'–'+high)
 }
 function caption(row) {
   const prefix=row.charging?'⚡':row.low?'!':''
   if(row.level?.percent!==undefined) return `${prefix}${row.level.percent}%`
-  if(row.level?.tier!==undefined) return `${prefix}≈${[5,35,65,100][row.level.tier]}%`
+  if(row.level?.tier!==undefined) return prefix+levelText(row.level)
   return '↕'
 }
 </script>

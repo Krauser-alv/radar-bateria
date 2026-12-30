@@ -7,9 +7,11 @@ export function transportGroup(device){
 
 export function matchesDiscovery(device, filter, query, labels=[]){
   if(filter!=='all' && transportGroup(device)!==filter)return false
+  const trimmed=(query ?? '').trim()
+  if(!trimmed) return true
   const normalize=text=>text.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase()
   const index=normalize([device.name,device.manufacturer,device.category,device.source,...labels].filter(Boolean).join(' '))
-  return normalize(query.trim()).split(/\s+/).every(word=>index.includes(word))
+  return normalize(trimmed).split(/\s+/).every(word=>index.includes(word))
 }
 
 // XInput's wired report describes the current power source. It does not establish

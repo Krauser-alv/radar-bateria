@@ -27,7 +27,6 @@ const status=computed(()=>{
 function toggle(value){
   props.settings.update_prompt_seen=true
   props.settings.check_updates=value
-  if(!value && info.value.auto_download) void props.action('manual_download')
 }
 </script>
 

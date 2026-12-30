@@ -209,7 +209,7 @@ struct Model {
 struct Shared {
     model: Mutex<Model>,
     health_cache: Mutex<Option<health_view::Cached>>,
-    hud_runtime_busy: AtomicBool,
+    hud_runtime_queue: Mutex<hud_runtime::Queue>,
     refresh: AtomicBool,
     other_updated: AtomicBool,
     #[cfg(windows)]
@@ -397,33 +397,35 @@ impl Model {
                 self.message = Some(error);
             }
         }
+        // Reuse the same list: pass &[Device] to update_alerts to avoid cloning
+        self.update_alerts(at, &readings);
         if self.settings.history {
             let devices: Vec<_> = readings
                 .into_iter()
                 .filter(|d| self.settings.tracks(&d.id) && domain::recent(d, &self.settings, at))
                 .chain(
                     self.internal_devices(at)
+                        .into_iter()
                         .filter(|device| device.level.valid()),
                 )
                 .collect();
             if let Some(db) = self.history.as_mut() {
-                if let Err(error) = db.record(&devices, at, self.settings.retention) {
+                if let Err(error) = db.record(&devices[..], at, self.settings.retention) {
                     self.message = Some(error);
                 }
             }
         }
-        self.update_alerts(at);
         self.stale_alerts();
     }
 
-    fn update_alerts(&mut self, at: u64) {
+    fn update_alerts(&mut self, at: u64, devices: &[Device]) {
         let mut next = BTreeSet::new();
         let mut notices = Vec::new();
         let mut low_alert = None;
         let mut charge = BTreeMap::new();
         let p = self.profile();
-        for d in self.readings() {
-            if !domain::selectable(&d, &self.settings, at) {
+        for d in devices {
+            if !domain::selectable(d, &self.settings, at) {
                 continue;
             }
             let name = self
@@ -451,7 +453,7 @@ impl Model {
             }
             charge.insert(d.id.clone(), d.charging);
             if domain::is_low(
-                &d,
+                d,
                 p,
                 self.settings.devices.get(&d.id),
                 self.low.contains(&d.id),
@@ -461,9 +463,9 @@ impl Model {
                         key: "ui.bateria_baja",
                         name: name.clone(),
                     });
-                    low_alert = Some((name.clone(), d.level));
+                    low_alert = Some((name.clone(), d.level.clone()));
                 }
-                next.insert(d.id);
+                next.insert(d.id.clone());
             }
         }
         self.notices.extend(notices);
@@ -475,6 +477,12 @@ impl Model {
         if let Some((name, level)) = low_alert {
             self.show_low_battery(name, level, false);
         }
+    }
+    /// Reuse the readings list after preferences change to avoid clearing
+    /// low/last_charge state. Takes a deterministic `at` timestamp for recalculation.
+    fn refresh_alerts_after_preferences(&mut self, at: u64) {
+        let readings = self.readings();
+        self.update_alerts(at, &readings);
     }
     fn show_low_battery(&mut self, name: String, level: domain::Level, preview: bool) {
         let id = self
@@ -1214,7 +1222,7 @@ fn preferences(
             }
         }
         i18n::activate(m.settings.language);
-        m.update_alerts(now());
+        m.refresh_alerts_after_preferences(now());
         (m.revision, m.settings.language != old.language)
     };
     if new_rev.1 {
@@ -1595,7 +1603,7 @@ fn read_card_histories(app: &AppHandle) -> Result<CardHistories, String> {
                 .rev()
                 .map(|p| {
                     if p.kind == "tier" {
-                        [5, 35, 65, 100][usize::from(p.level.min(3))]
+                        domain::Level::Tier(p.level).score()
                     } else {
                         p.level
                     }
@@ -2374,7 +2382,7 @@ fn main() {
             app.manage(Shared {
                 model: Mutex::new(model),
                 health_cache: Mutex::new(None),
-                hud_runtime_busy: AtomicBool::new(false),
+                hud_runtime_queue: Mutex::new(hud_runtime::Queue::default()),
                 refresh: AtomicBool::new(true),
                 other_updated: AtomicBool::new(false),
                 #[cfg(windows)]
