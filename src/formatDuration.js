@@ -14,3 +14,9 @@ export function formatDuration(minutes, compact = true) {
   }
   return minutes + ' min'
 }
+
+export function formatRuntimeRange(lowMinutes, highMinutes, compact = true, separator = ' – ') {
+  const low = formatDuration(lowMinutes, compact)
+  const high = formatDuration(highMinutes, compact)
+  return '≈ ' + (low === high ? low : low + separator + high)
+}

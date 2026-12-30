@@ -4,7 +4,7 @@ import {computed} from 'vue'
 import MicStatus from './MicStatus.vue'
 import DeviceIcon from './DeviceIcon.vue'
 import {chargeScore,levelText,tone} from './model.js'
-import {formatDuration} from './formatDuration.js'
+import {formatRuntimeRange} from './formatDuration.js'
 const props=defineProps({rows:{type:Array,default:()=>[]},profile:Object,layout:Object,extra:{type:Number,default:0},opacity:{type:Number,default:100}})
 const styles=computed(()=>({
   '--widget-zoom':props.profile.size/100,
@@ -16,8 +16,7 @@ function runtime(row){
   if(row.charging)return t('ui.cargando_2')
   const estimate=row.runtime
   if(!estimate)return t('redesign.hud_calculating')
-  const low=formatDuration(estimate.low_minutes,false),high=formatDuration(estimate.high_minutes,false)
-  return '≈ '+(low===high?low:low+'–'+high)
+  return formatRuntimeRange(estimate.low_minutes,estimate.high_minutes,false,'–')
 }
 function caption(row) {
   const prefix=row.charging?'⚡':row.low?'!':''

@@ -59,7 +59,7 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
   <form v-if="chosen" class="card setup-card" @submit.prevent="saveReport">
     <h2>{{t('ui.3_confirmar')}}</h2>
     <label class="check-line"><input v-model="direct" type="checkbox"/> {{t('ui.el_valor_seleccionado_es_el_porcentaje_de_bateria')}}</label>
-    <label v-if="!direct" class="field">{{t('ui.porcentaje_que_muestra_la_app_del_dispositivo')}}<input v-model.number="known" type="number" min="1" max="100" required/></label>
+    <label v-if="!direct" class="field">{{t('ui.porcentaje_que_muestra_la_app_del_dispositivo')}}<input v-model.number="known" type="number" min="1" max="100" required :aria-valuetext="known+' %'"/></label>
     <button type="submit" class="primary" :disabled="!direct && !chosen.report.bytes[chosen.offset]">{{t('ui.guardar_y_anadir')}}</button>
   </form>
   <section v-else-if="!device.calibration" class="card setup-card">
@@ -72,7 +72,7 @@ onBeforeUnmount(()=>{cancel();clearInterval(countdown)})
     <summary>{{t('ui.anadir_una_lectura_manual')}}</summary>
     <p>{{t('battery.manual_fallback_hint')}}</p>
     <form @submit.prevent="emit('save',Number(manual))">
-      <label class="field">{{t('ui.nivel_de_bateria')}}<input v-model="manual" type="number" min="0" max="100" required/></label>
+      <label class="field">{{t('ui.nivel_de_bateria')}}<input v-model="manual" type="number" min="0" max="100" required :aria-valuetext="manual+' %'"/></label>
       <button type="submit" class="primary">{{t('ui.anadir')}}</button>
     </form>
   </details>

@@ -114,7 +114,7 @@ function setNumber(object,key,event,min,max){
           <Segmented v-model="settings.appearance.surface" :label="t('appearance.material')" :options="[['solid',t('appearance.solid')],['glass',t('appearance.glass')]]" />
         </SettingRow>
         <SettingRow v-if="settings.appearance.surface==='glass'" :title="t('appearance.intensity')" :disabled="!!snapshot.reduce_transparency">
-          <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')"/><output>{{settings.appearance.glass_intensity}} %</output></label>
+          <label class="surface-range"><input v-model.number="settings.appearance.glass_intensity" type="range" min="0" max="100" :disabled="!!snapshot.reduce_transparency" :aria-label="t('appearance.intensity')" :aria-valuetext="settings.appearance.glass_intensity+' %'"/><output>{{settings.appearance.glass_intensity}} %</output></label>
         </SettingRow>
       </section>
       <h2 class="group-label">{{t('navigation.style')}}</h2>
@@ -182,7 +182,7 @@ function setNumber(object,key,event,min,max){
         </SettingRow>
         <SettingRow :title="t('ui.solo_mandos')"><SwitchControl v-model="profile.controllers" :label="t('ui.solo_mandos')"/></SettingRow>
         <SettingRow id="setting-opacity" tabindex="-1" :title="t('ui.opacidad')" :hint="t('redesign.hud_opacity_hint')" :disabled="!caps.transparency">
-          <label class="surface-range"><input v-model.number="profile.opacity" :aria-label="t('ui.opacidad')" type="range" min="10" max="100" :disabled="!caps.transparency"/><output>{{profile.opacity}} %</output></label>
+          <label class="surface-range"><input v-model.number="profile.opacity" :aria-label="t('ui.opacidad')" :aria-valuetext="profile.opacity+' %'" type="range" min="10" max="100" :disabled="!caps.transparency"/><output>{{profile.opacity}} %</output></label>
         </SettingRow>
         <SettingRow :title="t('appearance.hud_glass')" :hint="t(snapshot.reduce_transparency?'appearance.effects_off':!caps.transparency?'hud.transparency_unavailable':'appearance.hud_glass_hint')">
           <SwitchControl v-model="settings.appearance.hud_glass" :disabled="!caps.transparency || !!snapshot.reduce_transparency" :label="t('appearance.hud_glass')"/>
@@ -247,7 +247,7 @@ function setNumber(object,key,event,min,max){
           <SwitchControl v-model="profile.alerts" :label="t('ui.avisos_de_bateria_baja')"/>
         </SettingRow>
         <SettingRow :title="t('ui.umbral_de_aviso')" :hint="t('ui.avisa_a_este_nivel_o_por_debajo')" :disabled="!profile.alerts">
-          <span class="stepper"><input :aria-label="t('ui.umbral_de_aviso')" type="number" min="0" max="100" :disabled="!profile.alerts" :value="profile.threshold" @change="setNumber(profile,'threshold',$event,0,100)"/> %</span>
+          <span class="stepper"><input :aria-label="t('ui.umbral_de_aviso')" :aria-valuetext="profile.threshold+' %'" type="number" min="0" max="100" :disabled="!profile.alerts" :value="profile.threshold" @change="setNumber(profile,'threshold',$event,0,100)"/> %</span>
         </SettingRow>
         <SettingRow :title="t('ui.prueba_de_bateria_baja')">
           <button :disabled="!ready" @click="action('preview_low_battery')">{{t('ui.probar_notificacion')}}</button>
@@ -258,7 +258,7 @@ function setNumber(object,key,event,min,max){
           <SwitchControl v-model="settings.notify_stale" :label="t('ui.aviso_de_lectura_antigua')" :disabled="!settings.history"/>
         </SettingRow>
         <SettingRow :title="t('ui.avisar_despues_de')" :disabled="!settings.history || !settings.notify_stale">
-          <span class="stepper"><input :aria-label="t('ui.dias_hasta_el_aviso')" type="number" min="1" max="14" :disabled="!settings.history || !settings.notify_stale" :value="settings.stale_days" @change="setNumber(settings,'stale_days',$event,1,14)"/> {{t('ui.dias')}}</span>
+          <span class="stepper"><input :aria-label="t('ui.dias_hasta_el_aviso')" :aria-valuetext="settings.stale_days+' '+t('ui.dias')" type="number" min="1" max="14" :disabled="!settings.history || !settings.notify_stale" :value="settings.stale_days" @change="setNumber(settings,'stale_days',$event,1,14)"/> {{t('ui.dias')}}</span>
         </SettingRow>
         <div v-if="snapshot.notices.length" class="settings-row recent-notices">
           <div><strong>{{t('ui.avisos_recientes')}}</strong><small v-for="(item,i) in snapshot.notices.slice(-3).reverse()" :key="i">{{item}}</small></div>
@@ -279,7 +279,7 @@ function setNumber(object,key,event,min,max){
         <SettingRow :title="t('ui.intervalo_de_actualizacion')" :hint="t('ui.frecuencia_de_lectura_para_bluetooth_usb_y_otros_perifericos')">
           <div class="watch-interval">
             <Segmented v-model="settings.poll_devices_secs" :label="t('redesign.interval_presets')" :options="deviceIntervals"/>
-            <label class="stepper"><input :aria-label="t('ui.intervalo_de_actualizacion_de_dispositivos')" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</label>
+            <label class="stepper"><input :aria-label="t('ui.intervalo_de_actualizacion_de_dispositivos')" :aria-valuetext="settings.poll_devices_secs+' s'" type="number" min="10" max="60" :value="settings.poll_devices_secs" @change="setNumber(settings,'poll_devices_secs',$event,10,60)"/> s</label>
           </div>
         </SettingRow>
         <SettingRow id="setting-bluetooth" tabindex="-1" :title="t('ui.lecturas_bluetooth')"><SwitchControl v-model="settings.bluetooth" :label="t('ui.lecturas_bluetooth')"/></SettingRow>
@@ -293,7 +293,7 @@ function setNumber(object,key,event,min,max){
       <h2 class="group-label">{{t('ui.vigilancia_de_xinput')}}</h2>
       <section class="card settings-card">
         <SettingRow :title="t('ui.intervalo_de_xinput')" :hint="t('ui.frecuencia_de_lectura_para_mandos_xbox_compatibles_con_xinput')">
-          <span class="stepper"><input :aria-label="t('ui.intervalo_de_xinput')" type="number" min="2" max="60" :value="settings.poll_secs" @change="setNumber(settings,'poll_secs',$event,2,60)"/> s</span>
+          <span class="stepper"><input :aria-label="t('ui.intervalo_de_xinput')" :aria-valuetext="settings.poll_secs+' s'" type="number" min="2" max="60" :value="settings.poll_secs" @change="setNumber(settings,'poll_secs',$event,2,60)"/> s</span>
         </SettingRow>
         <SettingRow :title="t('ui.umbral_de_bateria_baja')" :hint="t('ui.xinput_informa_por_niveles_de_carga')">
           <select v-model.number="profile.tier_threshold" :aria-label="t('ui.umbral_de_bateria_baja_de_xinput')"><option v-for="(title,i) in labels" :key="title" :value="i">{{title}}</option></select>

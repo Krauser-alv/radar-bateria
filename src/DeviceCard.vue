@@ -6,7 +6,7 @@ import {Activity,ChevronDown,ChevronRight,Clock3,History as HistoryIcon,Zap} fro
 import MicStatus from './MicStatus.vue'
 import DeviceIconPicker from './DeviceIconPicker.vue'
 import {chargeScore,displayName,kinds,labels,levelText,tone} from './model.js'
-import {formatDuration} from './formatDuration.js'
+import {formatRuntimeRange} from './formatDuration.js'
 
 const props=defineProps({
   micMuted:{type:Boolean,default:null},device:Object,options:Object,readingAge:String,lastSeen:String,chart:Object,historyUnavailable:String,
@@ -28,8 +28,7 @@ const runtimeLabel=computed(()=>{
   const level=props.device.level
   if(level?.percent<=10 || level?.tier===0) return t('ui.bateria_en_reserva')
   if(!runtime.value) return props.historyEnabled?t('ui.calculando_autonomia'):t('ui.historial_desactivado')
-  const low=formatDuration(runtime.value.low_minutes), high=formatDuration(runtime.value.high_minutes)
-  return '≈ '+(low===high?low:low+' – '+high)
+  return formatRuntimeRange(runtime.value.low_minutes,runtime.value.high_minutes)
 })
 const sparkline=computed(()=>{
   const values=props.historyEnabled?props.chart?.values:null
@@ -95,7 +94,7 @@ const sparkline=computed(()=>{
           </select>
         </label>
         <label class="field">{{t('battery.manual_level')}}
-          <input type="number" min="0" max="100" :value="manualReading.percent" @change="$emit('manual-level',$event)"/>
+          <input type="number" min="0" max="100" :value="manualReading.percent" :aria-valuetext="manualReading.percent+' %'" @change="$emit('manual-level',$event)"/>
         </label>
       </template>
       <div v-if="manualOrder" class="actions">
@@ -112,7 +111,7 @@ const sparkline=computed(()=>{
         <summary>{{t('ui.mas_opciones')}} <ChevronDown :size="14"/></summary>
         <label class="field">{{t('ui.aviso_de_bateria_baja')}}
           <select v-if="device.level?.tier!==undefined" :value="options.threshold ?? ''" @change="$emit('threshold',$event.target.value)"><option value="">{{t('ui.general')}}</option><option v-for="(title,i) in labels" :key="title" :value="i">{{title}}</option></select>
-          <input v-else type="number" min="0" max="100" :placeholder="t('ui.general')" :value="options.threshold" @change="$emit('threshold',$event.target.value)"/>
+          <input v-else type="number" min="0" max="100" :placeholder="t('ui.general')" :value="options.threshold" :aria-valuetext="options.threshold==null?t('ui.general'):options.threshold+' %'" @change="$emit('threshold',$event.target.value)"/>
         </label>
         <button type="button" class="button hide-device" @click="$emit('option','hidden',true)">{{t('ui.ocultar_dispositivo')}}</button>
       </details>

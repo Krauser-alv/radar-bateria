@@ -43,7 +43,7 @@
         </button>
       </div>
       <label v-if="appearance.surface==='glass'" class="surface-range compact-range">
-        <input v-model.number="appearance.glass_intensity" type="range" min="0" max="100" :aria-label="t('appearance.intensity')"/>
+        <input v-model.number="appearance.glass_intensity" type="range" min="0" max="100" :aria-label="t('appearance.intensity')" :aria-valuetext="appearance.glass_intensity+' %'"/>
         <output>{{appearance.glass_intensity}} %</output>
       </label>
     </section>
