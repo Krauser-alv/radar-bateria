@@ -1,5 +1,13 @@
 # Cambios / Changelog
 
+## 1.3.1 · Micrófono de los Logitech G733 en Windows
+
+En Windows, corregimos el icono del micrófono de los Logitech G733 que podía quedarse tachado después de reactivarlo. La tarjeta y el indicador flotante usan la misma lectura.
+
+Si Windows y el receptor USB discrepan al iniciar y Radar todavía no puede confirmar el estado, la tarjeta muestra «Estado del micrófono desconocido» y el flotante omite el icono. El siguiente cambio de estado puede resolver la discrepancia.
+
+Linux conserva el comportamiento de la 1.3.0. Para actualizar, busca actualizaciones en Ajustes o instala la misma edición con Radar cerrado. Si usas el ZIP portátil, conserva la carpeta `app/Volt-data`.
+
 ## 1.3.0 · Navegación e indicador por dispositivo
 
 Elige un dock flotante o un riel lateral desde Ajustes → Apariencia. Personaliza la paleta y el icono, o usa la búsqueda global para llegar directamente a una opción.
