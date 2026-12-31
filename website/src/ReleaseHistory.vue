@@ -10,9 +10,9 @@ const t=computed(()=>copy[props.language])
 const limit=ref(5)
 const reviewed=translations as Record<string,{sourceTitle:string;title:string;source:string[];notes:string[]}>
 
-function translated(release:Release){
+function reviewedTranslation(release:Release){
   const entry=reviewed[release.version]
-  if(props.language!=='en'||!entry||
+  if(!entry||
      entry.source.length!==release.notes.length||entry.notes.length!==release.notes.length||
      entry.sourceTitle!==release.title||
      release.notes.some((note,i)=>note.text!==entry.source[i]))return null
@@ -20,10 +20,13 @@ function translated(release:Release){
 }
 const historyVersions = versions.filter(release => !localPreview || release.version !== stable.version)
 const displayed=computed(()=>historyVersions.slice(0,limit.value).map(release=>{
-  const entry=translated(release)
+  const english=props.language==='en'
+  const embeddedEnglish=english&&release.notesEn?.length?release.notesEn:null
+  const entry=english&&!embeddedEnglish?reviewedTranslation(release):null
+  const translated=Boolean(embeddedEnglish||entry)
   return { ...release, displayedTitle:entry?.title??release.title,
-    displayedNotes:release.notes.map((note,index)=>({...note,text:entry?.notes[index]??note.text})),
-    translated:Boolean(entry) }
+    displayedNotes:embeddedEnglish??release.notes.map((note,index)=>({...note,text:entry?.notes[index]??note.text})),
+    translated, notesLang:english&&translated?'en':'es' }
 }))
 </script>
 
@@ -41,7 +44,7 @@ const displayed=computed(()=>historyVersions.slice(0,limit.value).map(release=>{
         </summary>
         <div class="accordion-body">
           <p v-if="language==='en'&&!release.translated" class="fine-print">{{ t.original }}</p>
-          <div :lang="release.translated?'en':'es'" class="release-notes">
+          <div :lang="release.notesLang" class="release-notes">
             <template v-for="(note,index) in release.displayedNotes" :key="index">
               <h3 v-if="note.kind==='heading'">{{ note.text }}</h3>
               <p v-else :class="{'release-bullet':note.kind==='bullet'}">{{ note.text }}</p>

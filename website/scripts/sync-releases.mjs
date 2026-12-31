@@ -43,8 +43,8 @@ function packageInfo(name, version) {
 }
 
 // Render notes as Vue text nodes. Discard arbitrary URLs, images and HTML from Markdown.
-export function plainNotes(markdown) {
-  return String(markdown ?? '').slice(0, 24000).split(/\r?\n/).map(line => {
+function parseNoteLines(lines) {
+  return lines.map(line => {
     const kind = /^#{1,6}\s/.test(line) ? 'heading' : /^\s*[-*]\s/.test(line) ? 'bullet' : 'paragraph'
     const text = line.replace(/^#{1,6}\s+|^\s*[-*]>?\s+/g, '')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
@@ -52,6 +52,20 @@ export function plainNotes(markdown) {
       .replace(/<[^>]*>/g, '').replace(/\*\*|`/g, '').trim()
     return { kind, text }
   }).filter(entry => entry.text && entry.text !== '·')
+}
+
+export function plainNotes(markdown) {
+  return parseNoteLines(String(markdown ?? '').slice(0, 24000).split(/\r?\n/))
+}
+
+// Bilingual release bodies keep Spanish first and English after a "## English" heading.
+export function localizedNotes(markdown) {
+  const lines = String(markdown ?? '').slice(0, 24000).split(/\r?\n/)
+  const separator = lines.findIndex(line => /^\s*#{1,6}\s+English\s*$/.test(line))
+  if (separator < 0) return { notes: parseNoteLines(lines) }
+  const notes = parseNoteLines(lines.slice(0, separator))
+  const notesEn = parseNoteLines(lines.slice(separator + 1))
+  return notesEn.length ? { notes, notesEn } : { notes }
 }
 
 export async function normalizeReleases(rows, getChecksums) {
@@ -81,10 +95,11 @@ export async function normalizeReleases(rows, getChecksums) {
       if (manifest && published && manifest !== published) throw Error(`La huella de GitHub no coincide con el manifiesto de ${file.name}.`)
       assets.push({ ...info, file: file.name, url: file.browser_download_url, bytes: file.size, sha256: manifest ?? published ?? null })
     }
+    const { notes, notesEn } = localizedNotes(raw.body)
     releases.push({
       version: raw.tag_name.slice(1), title: String(raw.name || raw.tag_name),
       url: raw.html_url, date: raw.published_at, preview: Boolean(raw.prerelease || version[4]),
-      notes: plainNotes(raw.body), assets,
+      notes, ...(notesEn ? { notesEn } : {}), assets,
     })
   }
   const versions = releases.sort((a, b) => Date.parse(b.date) - Date.parse(a.date))

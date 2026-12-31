@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeReleases, parseChecksums, plainNotes, publishedAsset,refreshCatalog } from './sync-releases.mjs'
+import { normalizeReleases, parseChecksums, plainNotes, localizedNotes, publishedAsset,refreshCatalog } from './sync-releases.mjs'
 import { readFile,mkdtemp,writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -57,6 +57,19 @@ test('conflicting published and manifest hashes reject the refresh', async () =>
 test('Markdown input is converted to text and never used as HTML', () => {
   const notes = plainNotes('## Heading\n- [click](javascript:bad)\n<img src=x onerror=bad>\n![evil](https://evil.test/a)')
   assert.deepEqual(notes, [{kind:'heading',text:'Heading'},{kind:'bullet',text:'click'}])
+})
+test('bilingual release bodies keep Spanish and English notes separate', async () => {
+  const notes = localizedNotes('## Novedades\n\nTexto en español.\n\n## English\n\nEnglish text.\n- English point')
+  assert.deepEqual(notes, {
+    notes: [{kind:'heading',text:'Novedades'},{kind:'paragraph',text:'Texto en español.'}],
+    notesEn: [{kind:'paragraph',text:'English text.'},{kind:'bullet',text:'English point'}],
+  })
+  assert.equal('notesEn' in localizedNotes('Solo texto en español.'), false)
+  const data = await normalizeReleases([release('1.3.1', {
+    body: 'Texto en español.\n\n## English\n\nEnglish text.',
+  })], async () => '')
+  assert.deepEqual(data.versions[0].notes, [{kind:'paragraph',text:'Texto en español.'}])
+  assert.deepEqual(data.versions[0].notesEn, [{kind:'paragraph',text:'English text.'}])
 })
 test('committed snapshot provides the official stable packages and valid SHA-256 syntax', async () => {
   const data = JSON.parse(await readFile(new URL('../src/releases.json', import.meta.url), 'utf8'))

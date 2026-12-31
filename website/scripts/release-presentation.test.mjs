@@ -5,6 +5,43 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+test('release history shows only the notes for the active language', async () => {
+  const original = JSON.parse(await readFile(new URL('../src/releases.json', import.meta.url),'utf8'))
+  const sample = original.versions.find(release => release.version === '1.2.3')
+  const bilingual = {
+    ...sample,
+    notes: [{kind:'paragraph',text:'Nota en español.'}],
+    notesEn: [{kind:'paragraph',text:'English note.'}],
+  }
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, logLevel: 'error',
+    server: { middlewareMode: true, hmr: false, watch: null },
+    plugins: [{
+      name: 'isolated-release-catalog', enforce: 'pre',
+      load(id) {
+        if (id.replaceAll('\\', '/').endsWith('/src/releases.json')) {
+          return JSON.stringify({ stable: '1.2.3', versions: [bilingual] })
+        }
+      },
+    }, vue()],
+  })
+  try {
+    const { render } = await server.ssrLoadModule('/src/entry-server.ts')
+    const spanish = (await render('es')).html
+    assert.match(spanish, /Nota en español\./)
+    assert.doesNotMatch(spanish, /English note\./)
+    assert.match(spanish, /<div lang="es" class="release-notes">/)
+    const english = (await render('en')).html
+    assert.match(english, /English note\./)
+    assert.doesNotMatch(english, /Nota en español\./)
+    assert.doesNotMatch(english, /Notas originales en español|Original release notes in Spanish/)
+    assert.match(english, /<div lang="en" class="release-notes">/)
+  } finally {
+    await server.close()
+  }
+})
+
 test('both rendered languages use the official stable download catalog before and after release', async () => {
   const original = JSON.parse(await readFile(new URL('../src/releases.json', import.meta.url),'utf8'))
   const sample = original.versions.find(release => release.version === '1.2.3')

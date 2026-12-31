@@ -24,6 +24,7 @@ export interface Release {
   date: string
   preview: boolean
   notes: { kind: string; text: string }[]
+  notesEn?: { kind: string; text: string }[]
   assets: Asset[]
 }
 

@@ -38,14 +38,14 @@ El comando consulta todas las publicaciones del repositorio oficial y asocia los
 
 ### Metadatos públicos
 
-La compilación genera `dist/data/latest.json` y `dist/data/releases.json` a partir del mismo catálogo. Ambos declaran `schemaVersion: 1` y `stable` con el identificador semántico de versión. El primero contiene `release` para la versión estable y el segundo `versions` para el historial. Cada publicación incluye `version`, `title`, `url`, `date` (UTC ISO-8601), `preview`, `notes` (tipo y texto) y `assets`. Los archivos incluyen `platform`, `arch`, `format`, `file`, `url`, `bytes` y `sha256` (minúsculas o null cuando no está disponible).
+La compilación genera `dist/data/latest.json` y `dist/data/releases.json` a partir del mismo catálogo. Ambos declaran `schemaVersion: 1` y `stable` con el identificador semántico de versión. El primero contiene `release` para la versión estable y el segundo `versions` para el historial. Cada publicación incluye `version`, `title`, `url`, `date` (UTC ISO-8601), `preview`, `notes` (tipo y texto, en español) y `assets`; cuando el cuerpo de la release separa el inglés con un encabezado `## English`, incluye además `notesEn` con esas notas en inglés. Los archivos incluyen `platform`, `arch`, `format`, `file`, `url`, `bytes` y `sha256` (minúsculas o null cuando no está disponible).
 
 Las rutas de publicación son `/data/latest.json` y `/data/releases.json`. Una revisión del catálogo que retroceda la versión estable o pierda archivos ya publicados se rechaza y conserva la instantánea anterior. Las incorporaciones posteriores de archivos en una publicación existente se sincronizan de forma normal. Estos documentos son metadatos informativos. Un futuro sistema de instalación automática requerirá autenticidad adicional mediante firmas verificadas por el aplicativo.
 
 ## Idiomas y capturas
 
 - `src/content.ts` y `src/faq.ts` contienen la redacción española e inglesa. TypeScript comprueba que ambos idiomas tengan las mismas propiedades.
-- `src/release-translations.json` contiene las traducciones inglesas revisadas de 1.0.0, 1.1.0 y 1.2.0. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada, se presenta el original con su idioma identificado.
+- `src/release-translations.json` contiene las traducciones inglesas revisadas de versiones anteriores (1.0.0 a 1.2.3). Las releases con `notesEn` usan directamente su sección inglesa oficial. Si se modifica una nota oficial o se publica una versión aún sin traducción revisada ni sección inglesa, se presenta el original en español con su idioma identificado.
 - `public/images-1.3.0/` contiene las capturas de la interfaz, indicador nativo y tarjetas sociales actuales. Consulta [CAPTURAS.md](CAPTURAS.md) para el inventario y la revisión local.
 - `src/content.ts` define `previewAvailability` para la vista «Prueba el aspecto de Radar»: por ahora solo hay variantes de Dispositivos. Si falta una toma, se quita de esa lista y la demostración oculta e indica la variante.
 - `CAPTURAS.md` enumera el inventario integrado, las capturas pendientes de Linux y los pasos para añadir o reemplazar archivos.
