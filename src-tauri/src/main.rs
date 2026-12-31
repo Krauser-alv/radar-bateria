@@ -1881,6 +1881,7 @@ fn workers(app: &AppHandle) {
         #[cfg(windows)]
         let mut power_due = due;
         let mut mic_due = due;
+        let mut microphones = microphone::Sampler::default();
         #[cfg(target_os = "linux")]
         let mut power_watch = devices::PowerWatch::connect();
         #[cfg(target_os = "linux")]
@@ -1954,7 +1955,7 @@ fn workers(app: &AppHandle) {
                 }
             }
             if Instant::now() >= mic_due {
-                let mics = microphone::sample(|links| {
+                let mics = microphones.sample(|links| {
                     let panel = handle.get_webview_window("main").is_some_and(|w| {
                         w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true)
                     });

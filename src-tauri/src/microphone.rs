@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
 // Transient hardware links only. Never persist endpoint IDs or use display names.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Link {
     System(String),
     G733 {
@@ -27,36 +27,90 @@ pub fn replace(links: Links) {
 
 pub type States = BTreeMap<String, bool>;
 
-// Only the hardware worker reads the OS. Missing entries mean "unknown".
-pub fn sample(needed: impl FnOnce(&Links) -> bool) -> States {
-    let links = LINKS.lock().unwrap().clone();
-    if links.is_empty() || !needed(&links) {
-        return States::new();
-    }
-    matched(&links, &platform::inputs().unwrap_or_default())
+// Some G733 drivers update only the audio endpoint while GET_REPORT stays at
+// 08-11. Other receivers update only GET_REPORT. Observe each pair separately.
+#[cfg(windows)]
+#[derive(Default)]
+struct Receiver {
+    previous: Option<(bool, bool)>,
+    // Which signal changed during a disagreement, if known.
+    disagreement: Option<bool>,
 }
 
-fn matched(links: &Links, inputs: &[(String, bool)]) -> States {
-    links
-        .iter()
-        .filter_map(|(id, link)| {
-            let system = link.endpoint().and_then(|key| {
-                let mut matching = inputs.iter().filter(|(k, _)| k == key);
-                let (_, muted) = matching.next()?;
-                (matching.next().is_none()
-                    && links.values().filter(|l| l.endpoint() == Some(key)).count() == 1)
-                    .then_some(*muted)
-            });
-            let muted = match link {
-                Link::System(_) => system,
-                Link::G733 { phone, .. } => {
-                    let hardware = phone.as_deref().and_then(crate::headsets::microphone_muted);
-                    effective_mute(hardware, system)
-                }
-            };
-            muted.map(|value| (id.clone(), value))
-        })
-        .collect()
+#[cfg(windows)]
+impl Receiver {
+    fn observe(&mut self, usb: Option<bool>, system: Option<bool>) -> Option<bool> {
+        let (Some(usb), Some(system)) = (usb, system) else {
+            *self = Self::default();
+            return effective_mute(usb, system);
+        };
+        let last = self.previous.replace((usb, system));
+        // A system mute always blocks capture. When both agree that the mic
+        // is open, no previous observation should influence the next change.
+        if system || !usb {
+            self.disagreement = None;
+            return Some(system);
+        }
+        self.disagreement = match last {
+            Some((false, false)) => Some(true), // USB just muted
+            Some((true, true)) => Some(false),  // endpoint just unmuted
+            Some((true, false)) => self.disagreement,
+            _ => None, // cold start or both signals changed in opposite directions
+        };
+        self.disagreement
+    }
+}
+
+// Only the hardware worker reads the OS. Missing entries mean "unknown".
+#[derive(Default)]
+pub struct Sampler {
+    #[cfg(windows)]
+    receivers: BTreeMap<Link, Receiver>,
+}
+
+impl Sampler {
+    pub fn sample(&mut self, needed: impl FnOnce(&Links) -> bool) -> States {
+        let links = LINKS.lock().unwrap().clone();
+        if links.is_empty() || !needed(&links) {
+            *self = Self::default();
+            return States::new();
+        }
+        self.matched(&links, &platform::inputs().unwrap_or_default())
+    }
+
+    fn matched(&mut self, links: &Links, inputs: &[(String, bool)]) -> States {
+        #[cfg(windows)]
+        self.receivers
+            .retain(|key, _| links.values().any(|link| link == key));
+        links
+            .iter()
+            .filter_map(|(id, link)| {
+                let system = link.endpoint().and_then(|key| {
+                    let mut matching = inputs.iter().filter(|(k, _)| k == key);
+                    let (_, muted) = matching.next()?;
+                    (matching.next().is_none()
+                        && links.values().filter(|l| l.endpoint() == Some(key)).count() == 1)
+                        .then_some(*muted)
+                });
+                let muted = match link {
+                    Link::System(_) => system,
+                    Link::G733 { phone, .. } => {
+                        let hardware = phone.as_deref().and_then(crate::headsets::microphone_muted);
+                        #[cfg(windows)]
+                        {
+                            self.receivers
+                                .entry(link.clone())
+                                .or_default()
+                                .observe(hardware, system)
+                        }
+                        #[cfg(target_os = "linux")]
+                        effective_mute(hardware, system)
+                    }
+                };
+                muted.map(|value| (id.clone(), value))
+            })
+            .collect()
+    }
 }
 
 // GET_REPORT snapshots only. An interrupt such as 08 00 is not an absolute mute state.
@@ -97,6 +151,60 @@ fn hardware_mute_and_system_mute_are_independent() {
     assert_eq!(effective_mute(None, Some(false)), None);
     assert_eq!(effective_mute(None, Some(true)), Some(true));
     assert_eq!(effective_mute(None, None), None);
+}
+
+#[cfg(all(test, windows))]
+mod receiver_tests {
+    use super::*;
+
+    #[test]
+    fn windows_unmutes_while_get_report_is_stuck_on_08_11() {
+        let mut receiver = Receiver::default();
+        let usb = g733_mute(&[8, 0x11]);
+        assert_eq!(receiver.observe(usb, Some(false)), None);
+        for _ in 0..3 {
+            assert_eq!(receiver.observe(usb, Some(true)), Some(true));
+            for _ in 0..20 {
+                assert_eq!(receiver.observe(usb, Some(false)), Some(false));
+            }
+        }
+        // The receiver starts reporting the physical button again.
+        assert_eq!(receiver.observe(Some(false), Some(false)), Some(false));
+        assert_eq!(receiver.observe(usb, Some(false)), Some(true));
+    }
+
+    #[test]
+    fn physical_button_works_with_a_constant_windows_endpoint() {
+        let mut receiver = Receiver::default();
+        for usb in [false, true, true, false, true, false] {
+            assert_eq!(receiver.observe(Some(usb), Some(false)), Some(usb));
+        }
+        assert_eq!(receiver.observe(Some(false), Some(true)), Some(true));
+        assert_eq!(receiver.observe(Some(false), Some(true)), Some(true));
+    }
+
+    #[test]
+    fn unreliable_pairs_do_not_inherit_an_unmute() {
+        for gap in [(None, None), (Some(true), None), (None, Some(false))] {
+            let mut receiver = Receiver::default();
+            receiver.observe(Some(true), Some(true));
+            assert_eq!(receiver.observe(Some(true), Some(false)), Some(false));
+            assert_eq!(receiver.observe(gap.0, gap.1), effective_mute(gap.0, gap.1));
+            assert_eq!(receiver.observe(Some(true), Some(false)), None);
+        }
+    }
+
+    #[test]
+    fn receiver_state_is_local_to_the_exact_pair() {
+        let link = Link::G733 {
+            endpoint: Some("a".into()),
+            phone: Some("usb-a".into()),
+        };
+        let mut sampler = Sampler::default();
+        sampler.receivers.insert(link.clone(), Receiver::default());
+        sampler.matched(&Links::new(), &[]);
+        assert!(!sampler.receivers.contains_key(&link));
+    }
 }
 
 #[cfg(windows)]
@@ -254,10 +362,11 @@ pub mod platform {
 
 #[test]
 fn requires_one_exact_input_for_both_states() {
+    let mut sampler = Sampler::default();
     let links = Links::from([("h".into(), Link::System("usb".into()))]);
     for state in [false, true] {
         assert_eq!(
-            matched(&links, &[("usb".into(), state)]).get("h"),
+            sampler.matched(&links, &[("usb".into(), state)]).get("h"),
             Some(&state)
         );
     }
@@ -265,12 +374,14 @@ fn requires_one_exact_input_for_both_states() {
         ("a".into(), Link::System("usb".into())),
         ("b".into(), Link::System("usb".into())),
     ]);
-    assert!(matched(&duplicate, &[("usb".into(), true)]).is_empty());
+    assert!(sampler
+        .matched(&duplicate, &[("usb".into(), true)])
+        .is_empty());
     for cases in [
         vec![],
         vec![("other".into(), true)],
         vec![("usb".into(), true), ("usb".into(), false)],
     ] {
-        assert!(matched(&links, &cases).is_empty());
+        assert!(sampler.matched(&links, &cases).is_empty());
     }
 }
