@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
@@ -19,11 +20,13 @@ test('both rendered languages use the official stable download catalog before an
     { stable: '1.2.3', versions: [fixture('1.2.3')] },
     { stable: '1.2.3', versions: [fixture('1.3.0', true), fixture('1.2.3')] },
     { stable: '1.3.0', versions: [fixture('1.3.0'), fixture('1.2.3')] },
+    { stable: '1.3.1', versions: [fixture('1.3.1'), fixture('1.3.0'), fixture('1.2.3')] },
     { stable: '1.4.0', versions: [fixture('1.4.0'), fixture('1.3.0'), fixture('1.2.3')] },
     { stable: '1.3.0', localPreview: true, versions: [fixture('1.3.0', false, true), fixture('1.2.3')] },
   ]
   for (const snapshot of cases) {
     const server = await createServer({
+      root: fileURLToPath(new URL('../', import.meta.url)),
       configFile: false, logLevel: 'error',
       server: { middlewareMode: true, hmr: false, watch: null },
       plugins: [{
